@@ -1,0 +1,8 @@
+# MagicBusiness - only the admin page (index.php), Controllers/*.json.php and asset files are
+# web-reachable. The plugin class and data files are loaded from disk by AVideo, never served.
+<FilesMatch "\.(sql|md|json|html|dist|env|log|lock|tmpl)$">
+    Require all denied
+</FilesMatch>
+<Files "MagicBusiness.php">
+    Require all denied
+</Files>

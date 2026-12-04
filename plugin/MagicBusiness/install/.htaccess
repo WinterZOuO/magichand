@@ -1,0 +1,2 @@
+# Server-side code and fixtures: never directly reachable from the web.
+Require all denied

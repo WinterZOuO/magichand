@@ -1,0 +1,38 @@
+# ---- Secrets and local state (NEVER commit) -------------------------------
+.env
+.env.*
+!.env.example
+deployment/local-credentials.env
+deployment/certs/
+deployment/backups/
+*.pem
+*.key
+
+# ---- Third-party sources fetched by deployment/scripts/fetch-sources.sh ---
+# Pinned official clones of WWBN/AVideo and WWBN/AVideo-Encoder (reconnaissance
+# and image builds). Re-creatable; never edited.
+vendor-src/
+
+# ---- Build/test output ------------------------------------------------------
+deployment/build/
+deployment/build-logs/
+.phpunit.cache/
+.phpunit.result.cache
+tests/.results/
+coverage/
+*.log
+
+# ---- Tooling ------------------------------------------------------------------
+node_modules/
+plugin/MagicBusiness/vendor/
+
+# ---- OS / editor noise --------------------------------------------------------
+.DS_Store
+Thumbs.db
+desktop.ini
+.idea/
+.vscode/
+*.swp
+
+# Backups and generated media fixtures
+deployment/streamer/avideo-src.tar

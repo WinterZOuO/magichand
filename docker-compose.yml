@@ -1,0 +1,202 @@
+# MagicHand - Phase 0 stack: AVideo Streamer + AVideo Encoder + MariaDB (+ memcached).
+#
+#   bash deployment/scripts/gen-secrets.sh      # once: creates .env with random secrets
+#   bash deployment/scripts/build-images.sh     # once: official sources -> local images
+#   bash deployment/scripts/make-certs.sh       # once: dev CA + server certificate
+#   docker compose up -d                        # start      (docker compose down = stop; add -v ONLY to wipe data)
+#   bash deployment/scripts/run-tests.sh        # plugin tests
+#
+# Full documentation: docs/phase-0/DEPLOYMENT.md
+name: magichand
+
+x-logging: &logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "3"
+
+services:
+  # ---------------------------------------------------------------- database ----
+  # One MariaDB server, two databases (avideo, avideo_encoder). The official compose
+  # runs two MariaDB containers; one saves ~150 MiB on this VM. Not published to the host.
+  db:
+    image: ${MARIADB_IMAGE:-mariadb:11.4}
+    restart: unless-stopped
+    logging: *logging
+    mem_limit: ${DB_MEM_LIMIT:-400m}
+    environment:
+      MARIADB_ROOT_PASSWORD: ${MARIADB_ROOT_PASSWORD:?run deployment/scripts/gen-secrets.sh}
+      MARIADB_DATABASE: ${DB_MYSQL_NAME:-avideo}
+      MARIADB_USER: ${DB_MYSQL_USER:-avideo}
+      MARIADB_PASSWORD: ${DB_MYSQL_PASSWORD:?run deployment/scripts/gen-secrets.sh}
+      ENCODER_DB_NAME: ${ENCODER_DB_NAME:-avideo_encoder}
+      MH_TEST_DB_USER: ${MH_TEST_DB_USER:-mh_test}
+      MH_TEST_DB_PASSWORD: ${MH_TEST_DB_PASSWORD:?run deployment/scripts/gen-secrets.sh}
+    volumes:
+      - db_data:/var/lib/mysql
+      - ./deployment/db/my.cnf:/etc/mysql/conf.d/magichand.cnf:ro
+      - ./deployment/db/initdb:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      test: ["CMD", "healthcheck.sh", "--connect", "--innodb_initialized"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 40s
+    stop_grace_period: 60s
+
+  # ------------------------------------------------------------ session cache ----
+  # Required by the official AVideo image: php.ini is baked with
+  # session.save_handler=memcached, session.save_path=memcached:11211.
+  memcached:
+    image: ${MEMCACHED_IMAGE:-memcached:1.6-alpine}
+    restart: unless-stopped
+    logging: *logging
+    mem_limit: ${MEMCACHED_MEM_LIMIT:-96m}
+    command: ["memcached", "-m", "48", "-c", "512", "-t", "2"]
+
+  # ---------------------------------------------------------------- streamer ----
+  # AVideo Streamer (Apache + PHP + FFmpeg + cron). Owns the network namespace that the
+  # Encoder joins, and is the ONLY service that publishes a port.
+  streamer:
+    image: magichand/avideo-streamer:${AVIDEO_VERSION:-v29.10.0}
+    pull_policy: never          # built locally by deployment/scripts/build-images.sh
+    restart: unless-stopped
+    init: true
+    logging: *logging
+    mem_limit: ${STREAMER_MEM_LIMIT:-900m}
+    depends_on:
+      db:
+        condition: service_healthy
+      memcached:
+        condition: service_started
+    environment:
+      PUBLIC_HOST: ${PUBLIC_HOST:-localhost}
+      PUBLIC_HTTPS_PORT: ${PUBLIC_HTTPS_PORT:-8443}
+      ENCODER_INTERNAL_PORT: "8002"
+      STREAMER_MAX_WORKERS: ${STREAMER_MAX_WORKERS:-10}
+      DB_MYSQL_HOST: ${DB_MYSQL_HOST:-db}
+      DB_MYSQL_PORT: ${DB_MYSQL_PORT:-3306}
+      DB_MYSQL_NAME: ${DB_MYSQL_NAME:-avideo}
+      DB_MYSQL_USER: ${DB_MYSQL_USER:-avideo}
+      DB_MYSQL_PASSWORD: ${DB_MYSQL_PASSWORD:?run deployment/scripts/gen-secrets.sh}
+      SYSTEM_ADMIN_PASSWORD: ${SYSTEM_ADMIN_PASSWORD:?run deployment/scripts/gen-secrets.sh}
+      WEBSITE_TITLE: ${WEBSITE_TITLE:-MagicHand}
+      CONTACT_EMAIL: ${CONTACT_EMAIL:-admin@magichand.test}
+      MAIN_LANGUAGE: ${MAIN_LANGUAGE:-en_US}
+      # MagicBusiness (Phase 1). Read with getenv() by the plugin; never stored in the database or in
+      # the plugin configuration. Both DEV flags default to OFF: the payment simulator and the playback
+      # probe refuse to run unless the flag is "1". Provider secrets stay empty until the owner supplies TEST keys.
+      MH_DEV_PAYMENT_SIMULATOR: ${MH_DEV_PAYMENT_SIMULATOR:-0}
+      MH_PAYSIM_SECRET: ${MH_PAYSIM_SECRET:-}
+      MH_DEV_PLAYBACK_PROBE: ${MH_DEV_PLAYBACK_PROBE:-0}
+      MH_STRIPE_SECRET_KEY: ${MH_STRIPE_SECRET_KEY:-}
+      MH_STRIPE_WEBHOOK_SECRET: ${MH_STRIPE_WEBHOOK_SECRET:-}
+      # Addresses the media guard treats as the server itself (its own loopback fetches). Empty = 127.0.0.1 and ::1.
+      MH_INTERNAL_ADDRESSES: ${MH_INTERNAL_ADDRESSES:-}
+    ports:
+      # The same host port and container port, on purpose: the origin
+      # https://PUBLIC_HOST:PUBLIC_HTTPS_PORT/ must be valid inside the container too.
+      - "${BIND_ADDRESS:-127.0.0.1}:${PUBLIC_HTTPS_PORT:-8443}:${PUBLIC_HTTPS_PORT:-8443}"
+    volumes:
+      # config (configuration.php), uploaded + encoded media, caches, logs
+      - streamer_videos:/var/www/html/AVideo/videos
+      - ./deployment/certs:/certs:ro
+      # Development bind mount: ONLY the MagicBusiness plugin. No AVideo core file is overlaid.
+      - ./plugin/MagicBusiness:/var/www/html/AVideo/plugin/MagicBusiness:ro
+      # Web-server rules that close the playback gaps K3-K6 (Phase 1). Mounted OUTSIDE the AVideo tree so a rule
+      # change needs a container restart, not an image rebuild; a rebuilt image carries the same file (Dockerfile COPY).
+      - ./deployment/streamer/apache/app-common.conf.tmpl:/etc/magichand/apache/app-common.conf.tmpl:ro
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS -k -o /dev/null https://localhost:${PUBLIC_HTTPS_PORT:-8443}/robots.txt"]
+      interval: 30s
+      timeout: 15s
+      retries: 6
+      start_period: 600s
+    stop_grace_period: 30s
+
+  # ----------------------------------------------------------------- encoder ----
+  # Official AVideo-Encoder image. Joins the Streamer's network namespace so that
+  # https://localhost:<port>/ is THE SAME Streamer for the browser and for the Encoder
+  # (the classic "encoder cannot call the streamer URL" pitfall) and so that the
+  # Encoder is same-origin at /Encoder/ (required by the Streamer's SSRF guard).
+  # FFmpeg runs here, with its own memory limit and a queue concurrency of 1.
+  encoder:
+    image: magichand/avideo-encoder:${ENCODER_VERSION:-v8.7.0}
+    pull_policy: never
+    restart: unless-stopped
+    init: true
+    logging: *logging
+    mem_limit: ${ENCODER_MEM_LIMIT:-700m}
+    network_mode: "service:streamer"
+    depends_on:
+      db:
+        condition: service_healthy
+      streamer:
+        condition: service_healthy
+    entrypoint: ["/usr/local/bin/magichand-encoder-entrypoint"]
+    environment:
+      PUBLIC_HOST: ${PUBLIC_HOST:-localhost}
+      SERVER_NAME: ${PUBLIC_HOST:-localhost}
+      CREATE_TLS_CERTIFICATE: "no"
+      CONTACT_EMAIL: ${CONTACT_EMAIL:-admin@magichand.test}
+      # Public (same-origin) URLs: identical from the browser and from containers.
+      SERVER_URL: https://${PUBLIC_HOST:-localhost}:${PUBLIC_HTTPS_PORT:-8443}/Encoder/
+      STREAMER_URL: https://${PUBLIC_HOST:-localhost}:${PUBLIC_HTTPS_PORT:-8443}/
+      STREAMER_USER: admin
+      STREAMER_PASSWORD: ${SYSTEM_ADMIN_PASSWORD:?run deployment/scripts/gen-secrets.sh}
+      STREAMER_PRIORITY: "1"
+      DB_MYSQL_HOST: ${DB_MYSQL_HOST:-db}
+      DB_MYSQL_PORT: ${DB_MYSQL_PORT:-3306}
+      DB_MYSQL_NAME: ${ENCODER_DB_NAME:-avideo_encoder}
+      DB_MYSQL_USER: ${DB_MYSQL_USER:-avideo}
+      DB_MYSQL_PASSWORD: ${DB_MYSQL_PASSWORD:?run deployment/scripts/gen-secrets.sh}
+      PHP_MEMORY_LIMIT: 256M
+      PHP_POST_MAX_SIZE: 2G
+      PHP_UPLOAD_MAX_FILESIZE: 2G
+    volumes:
+      - encoder_videos:/var/www/html/videos
+      - ./deployment/certs:/certs:ro
+      # the official 000-default.conf still names these two files (its vhosts are inert here)
+      - ./deployment/certs/server.crt:/etc/apache2/ssl/localhost.crt:ro
+      - ./deployment/certs/server.key:/etc/apache2/ssl/localhost.key:ro
+      - ./deployment/encoder/ports.conf:/etc/apache2/ports.conf:ro
+      - ./deployment/encoder/magichand-encoder.conf:/etc/apache2/conf-enabled/magichand-encoder.conf:ro
+      - ./deployment/encoder/99-magichand.ini:/usr/local/etc/php/conf.d/99-magichand.ini:ro
+      - ./deployment/encoder/entrypoint.sh:/usr/local/bin/magichand-encoder-entrypoint:ro
+    healthcheck:
+      # the image's own HEALTHCHECK probes https://localhost:443 which does not exist here
+      test: ["CMD-SHELL", "curl -fsS -o /dev/null http://localhost:8002/"]
+      interval: 30s
+      timeout: 15s
+      retries: 6
+      start_period: 300s
+
+  # ------------------------------------------------------------------- tests ----
+  # `docker compose --profile test run --rm tests` (wrapped by deployment/scripts/run-tests.sh)
+  # Runs PHPUnit 12 (image magichand/avideo-tests: the Streamer image + locked PHPUnit, see
+  # deployment/tests/Dockerfile) in a throw-away container, with a restricted DB account that can only
+  # touch mh_test_* databases.
+  tests:
+    image: magichand/avideo-tests:${AVIDEO_VERSION:-v29.10.0}
+    pull_policy: never
+    profiles: ["test"]
+    entrypoint: []
+    working_dir: /workspace
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      MH_TEST_DB_HOST: ${DB_MYSQL_HOST:-db}
+      MH_TEST_DB_PORT: ${DB_MYSQL_PORT:-3306}
+      MH_TEST_DB_USER: ${MH_TEST_DB_USER:-mh_test}
+      MH_TEST_DB_PASSWORD: ${MH_TEST_DB_PASSWORD:?run deployment/scripts/gen-secrets.sh}
+      AVIDEO_ROOT: /var/www/html/AVideo
+    volumes:
+      - ./plugin/MagicBusiness:/var/www/html/AVideo/plugin/MagicBusiness
+      - ./tests:/workspace/tests:ro
+    command: ["php", "/opt/phpunit/vendor/bin/phpunit", "-c", "/workspace/tests/phpunit.xml.dist"]
+
+volumes:
+  db_data:
+  streamer_videos:
+  encoder_videos:

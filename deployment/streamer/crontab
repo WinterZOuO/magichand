@@ -1,0 +1,6 @@
+# Installed as the www-data user's crontab by magichand-entrypoint.
+# Official AVideo (deploy/apache/crontab) runs the Scheduler every minute; it
+# drives AVideo's background jobs (plugin hooks executeEveryMinute, etc.).
+# The certbot / youtube-dl / CDN lines of the official file are not used here
+# (certbot renewal is a production concern, see docs/phase-0/DEPLOYMENT.md).
+* * * * * php /var/www/html/AVideo/plugin/Scheduler/run.php >/dev/null 2>&1

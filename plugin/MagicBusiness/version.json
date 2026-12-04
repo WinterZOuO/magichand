@@ -1,0 +1,12 @@
+{
+    "name": "MagicBusiness",
+    "uuid": "bdd6721a-a0ed-4896-bd2d-5a40db0bc742",
+    "version": "0.2.0",
+    "schemaVersion": 6,
+    "phase": "1",
+    "requires": {
+        "avideo": ">=29.10.0",
+        "php": ">=8.2"
+    },
+    "notes": "Phase 1: member and business core (identity and roles, tutors, memberships, video commerce, entitlements, orders and payments, ledger, payouts, referrals, three portals). See docs/phase-1/."
+}

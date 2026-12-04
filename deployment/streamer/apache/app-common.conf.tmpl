@@ -1,0 +1,92 @@
+# Included by both virtual hosts (see vhost.conf.tmpl). Rendered at container start.
+#
+# The AVideo Encoder runs in its OWN container (shared network namespace with this
+# one, so 127.0.0.1 reaches it) and is exposed under /Encoder/ of the Streamer origin.
+<IfModule mod_proxy.c>
+    ProxyRequests Off
+    ProxyPreserveHost On
+    # Encoder pages/uploads can be long-running.
+    ProxyTimeout 7200
+    # TLS is terminated here; tell the Encoder (plain HTTP behind us) the original scheme.
+    RequestHeader set X-Forwarded-Proto "https"
+    RequestHeader set X-Forwarded-Port "__PUBLIC_PORT_FOR_HEADER__"
+
+    RedirectMatch 301 "^/Encoder$" "/Encoder/"
+    ProxyPass        "/Encoder/" "http://127.0.0.1:__ENCODER_INTERNAL_PORT__/" timeout=7200
+    ProxyPassReverse "/Encoder/" "http://127.0.0.1:__ENCODER_INTERNAL_PORT__/"
+</IfModule>
+
+# MagicHand portals and endpoints (Phase 1): never stored by a browser or a cache.
+# AVideo's own .htaccess runs `Header set Cache-Control "max-age=1, private, must-revalidate"` on every
+# .php response (whatever its status), which silently replaces the "Cache-Control: no-store" that the
+# portal sends from PHP (observed on v29.10.0). Pages here carry account data, balances and CSRF tokens.
+# A <Location> section is merged after .htaccess, so this `set` runs last and leaves ONE header.
+<IfModule mod_headers.c>
+    <LocationMatch "^/plugin/MagicBusiness/(view|Controllers)/">
+        Header set Cache-Control "no-store"
+    </LocationMatch>
+</IfModule>
+
+# HLS segments: Ubuntu's mime.types maps ".ts" to the Qt Linguist type (text/vnd.trolltech.linguist),
+# which some players reject. Verified on v29.10.0: without this, /videos/<dir>/res360/index0.ts is
+# served as text/vnd.trolltech.linguist.
+AddType video/mp2t .ts
+
+# ==============================================================================================
+# MagicHand media protection, web-server half (Phase 1, owner decision 1).
+#
+# The PHP half is MagicBusiness::xsendfilePreVideoPlay() / userCanWatchVideo() (Entitlement
+# Service, fails closed). AVideo v29.10.0 has gaps that no plugin can close, because the code
+# that decides is core (we never edit core): they are closed HERE, in our own deployment
+# configuration. Evidence: docs/phase-0/ACCEPTANCE-REPORT.md K3-K6, tests/acceptance/51-*.sh.
+#
+# "Media routes" below = the request paths through which AVideo delivers media:
+#     /videos/...             (rewritten by the AVideo .htaccess to view/xsendfile.php or view/hls.php)
+#     /view/xsendfile.php     /view/hls.php   (reachable directly, with any query string)
+# These rules run in the server-config phase, before AVideo's .htaccess, and run again after
+# an internal redirect, so both the public URL and the rewritten URL are covered.
+# ==============================================================================================
+<IfModule mod_rewrite.c>
+    RewriteEngine On
+
+    # --- K3 / K6: query parameters that make core skip the playback hook ------------------
+    # (a) Only plain characters in the query string of a media route. Anything else (percent
+    #     escapes, '+', brackets, spaces, ';') can hide a parameter NAME from the check below:
+    #     PHP decodes names, treats '+' as a space that it then ignores in front of a name, and
+    #     turns name[]=x into an array. MagicHand never needs them on media URLs.
+    RewriteCond %{QUERY_STRING} [^A-Za-z0-9_=&./-]
+    RewriteRule ^/+(videos/|view/(xsendfile|hls)\.php) - [F,L,NC]
+
+    # (b) Parameters that skip or change the authorization:
+    #       ignoreXsendfilePreVideoPlay  view/xsendfile.php:166 skips xsendfilePreVideoPlay() (K3)
+    #       download                     view/hls.php:68 skips the hook; download is the only reason
+    #                                    the User-Agent / CDN-Host shortcuts of hls.php:105 matter (K6)
+    #       cacheDownload, forceIndex    change how the file path is resolved (not needed)
+    #       playHLSasMP4                 HLS-as-MP4 conversion path (not needed)
+    RewriteCond %{QUERY_STRING} (^|&)(ignoreXsendfilePreVideoPlay|download|cacheDownload|forceIndex|playHLSasMP4)([^A-Za-z0-9_]|$) [NC]
+    RewriteRule ^/+(videos/|view/(xsendfile|hls)\.php) - [F,L,NC]
+
+    # --- K6: trust shortcuts that core reads from CLIENT-CONTROLLED data ------------------
+    # isAVideoUserAgent() / isAVideoEncoderOnSameDomain() trust the User-Agent and isCDN()
+    # trusts the CDN-Host header. Internal components (the Encoder shares this container's
+    # network namespace; AVideo's own self-requests) arrive from the loopback address; nobody
+    # else may present these identities on a media route.
+    RewriteCond %{HTTP_USER_AGENT} AVideo(MobileApp|Encoder|Streamer|Storage|Restreamer) [NC,OR]
+    RewriteCond %{HTTP:CDN-Host} .
+    RewriteCond %{REMOTE_ADDR} !^(127\.0\.0\.1|::1)$
+    RewriteRule ^/+(videos/|view/(xsendfile|hls)\.php) - [F,L,NC]
+
+    # --- K4: media files that the core routes do not send through PHP --------------------
+    # Core routes exactly two shapes through PHP (and therefore through the hook):
+    #     /videos/[<dir>/]<name>.(mp4|webm|m3u8|mp3|ogg)  ->  view/xsendfile.php
+    #     /videos/<anything>/index.m3u8[.mp4]            ->  view/hls.php
+    # Every other media-like file below /videos/ is a plain static file that nobody checks: HLS
+    # segments (.ts, .m4s), audio_tracks/*/audio.m3u8, files in sub-directories, upper-case
+    # extensions, the legacy convertedMP4 copy. MagicHand delivers progressive MP4 (owner
+    # decision 1), so these are not served at all. (Thumbnails/posters stay public on purpose:
+    # they are catalogue previews.) Follow-up: an own HLS/key endpoint would replace this rule.
+    RewriteRule ^/+videos/(convertedMP4|cache/download)/ - [F,L,NC]
+    RewriteCond %{REQUEST_URI} !^/+videos/([_A-Za-z0-9.-]+/)?[^!#$&'()*+,/:;=?@\[\]]+\.(mp4|webm|m3u8|mp3|ogg)$
+    RewriteCond %{REQUEST_URI} !^/+videos/.+/index\.m3u8(\.mp4)?$ [NC]
+    RewriteRule ^/+videos/.+\.(mp4|m4v|m4a|mov|mkv|avi|flv|wmv|3gp|webm|ogv|ogg|oga|mp3|aac|flac|wav|m3u8|ts|m4s|mpd)$ - [F,L,NC]
+</IfModule>

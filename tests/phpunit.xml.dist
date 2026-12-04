@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  PHPUnit 12 configuration (installed from deployment/tests/composer.lock into /opt/phpunit of the
+  test image; AVideo's own vendored PHPUnit is unusable, see deployment/tests/Dockerfile).
+  Runs INSIDE the 'tests' compose service (plugin mounted at the AVideo path).
+  ONE command:  bash deployment/scripts/run-tests.sh
+-->
+<phpunit xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:noNamespaceSchemaLocation="https://schema.phpunit.de/12.0/phpunit.xsd"
+         bootstrap="/var/www/html/AVideo/plugin/MagicBusiness/tests/bootstrap.php"
+         colors="true"
+         cacheDirectory="/tmp/phpunit-cache"
+         failOnWarning="true"
+         failOnRisky="true"
+         failOnDeprecation="false"
+         beStrictAboutTestsThatDoNotTestAnything="true"
+         displayDetailsOnTestsThatTriggerWarnings="true"
+         displayDetailsOnTestsThatTriggerDeprecations="true">
+    <testsuites>
+        <testsuite name="unit">
+            <directory suffix="Test.php">/var/www/html/AVideo/plugin/MagicBusiness/tests/Unit</directory>
+        </testsuite>
+        <testsuite name="integration">
+            <directory suffix="Test.php">/var/www/html/AVideo/plugin/MagicBusiness/tests/Integration</directory>
+        </testsuite>
+    </testsuites>
+</phpunit>

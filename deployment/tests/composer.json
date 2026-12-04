@@ -1,0 +1,15 @@
+{
+    "name": "magichand/test-tools",
+    "description": "Test tooling for the MagicHand plugin. Installed ONLY into the tests image (deployment/tests/Dockerfile). AVideo's own vendored PHPUnit is unusable: its .gitignore pattern 'test.*' removed PHPUnit's src/Framework/Test.php from the repository.",
+    "type": "project",
+    "license": "proprietary",
+    "require": {
+        "php": ">=8.3",
+        "phpunit/phpunit": "^12.0"
+    },
+    "config": {
+        "sort-packages": true,
+        "optimize-autoloader": true,
+        "classmap-authoritative": true
+    }
+}

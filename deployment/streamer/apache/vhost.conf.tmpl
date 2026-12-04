@@ -1,0 +1,45 @@
+# Rendered by magichand-entrypoint (placeholders __X__ are substituted with sed).
+# Mirrors the official deploy/apache/localhost.conf (AVideo v29.10.0) with these
+# deliberate differences:
+#   * HTTPS listens on the PUBLIC port (e.g. 8443), not 443, so the same URL works
+#     from the host browser and from every container (see docs: URL pitfall).
+#   * /Encoder/ is reverse-proxied to the separate Encoder container, which makes
+#     the Encoder SAME-ORIGIN with the Streamer. AVideo's SSRF guard
+#     (isSSRFSafeURL() in objects/functions.php) only accepts Encoder download
+#     URLs that are same-origin with webSiteRootURL or resolve to a public IP.
+#   * "Options -Indexes" (the official file enables directory listings).
+
+ServerName __PUBLIC_HOST__
+ErrorLog /dev/stderr
+CustomLog /dev/stdout combined
+
+# Plain HTTP on 80 is NOT published. It is used inside the container only:
+# AVideo in "docker mode" rewrites same-origin self requests to http://localhost/
+# (objects/functions.php url_get_contents()).
+<VirtualHost *:80>
+    ServerName __PUBLIC_HOST__
+    ServerAlias localhost
+    ServerAdmin __CONTACT_EMAIL__
+    DocumentRoot "/var/www/html/AVideo"
+    Include /etc/magichand/apache/app-common.conf
+</VirtualHost>
+
+<VirtualHost *:__PUBLIC_HTTPS_PORT__>
+    ServerName __PUBLIC_HOST__
+    ServerAlias localhost
+    ServerAdmin __CONTACT_EMAIL__
+    DocumentRoot "/var/www/html/AVideo"
+    SSLEngine on
+    SSLProtocol -all +TLSv1.2 +TLSv1.3
+    SSLCertificateFile /certs/server.crt
+    SSLCertificateKeyFile /certs/server.key
+    Include /etc/magichand/apache/app-common.conf
+</VirtualHost>
+
+<Directory /var/www/html/AVideo/>
+    Options -Indexes +FollowSymLinks
+    XSendFile on
+    XSendFilePath /var/www/html/AVideo/
+    AllowOverride All
+    Require all granted
+</Directory>

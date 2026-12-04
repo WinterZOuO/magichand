@@ -1,0 +1,26 @@
+# Everything that is executed or parsed inside a Linux container MUST be LF,
+# regardless of the Windows checkout settings (core.autocrlf).
+* text=auto eol=lf
+
+*.sh      text eol=lf
+*.php     text eol=lf
+*.sql     text eol=lf
+*.conf    text eol=lf
+*.ini     text eol=lf
+*.cnf     text eol=lf
+*.tmpl    text eol=lf
+*.yml     text eol=lf
+*.yaml    text eol=lf
+*.json    text eol=lf
+*.md      text eol=lf
+*.env     text eol=lf
+*.html    text eol=lf
+*.css     text eol=lf
+*.js      text eol=lf
+Dockerfile*  text eol=lf
+crontab      text eol=lf
+
+*.png  binary
+*.jpg  binary
+*.mp4  binary
+*.ts   binary

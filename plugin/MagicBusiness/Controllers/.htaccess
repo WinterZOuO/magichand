@@ -1,0 +1,6 @@
+# Web entry points of this directory: the JSON endpoints (*.json.php, including the payment webhook) and the referral link.
+# Everything else here (controller classes, Portal/*) is loaded from disk and never served.
+Require all denied
+<FilesMatch "(\.json|^ref)\.php$">
+    Require all granted
+</FilesMatch>
