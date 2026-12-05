@@ -38,7 +38,8 @@ final class AvideoContractTest extends TestCase
         $mine = $this->methodsOf((string) file_get_contents(MB_PLUGIN_DIR . '/MagicBusiness.php'));
         $overrides = ['getUUID', 'getName', 'getDescription', 'getPluginVersion', 'updateScript', 'getTags',
             'getPluginDependencies', 'getEmptyDataObject', 'getPluginMenu', 'userCanWatchVideo',
-            'xsendfilePreVideoPlay', 'userCanUpload', 'onUserSignup', 'onEncoderNotifyIsDone', 'executeEveryMinute'];
+            'xsendfilePreVideoPlay', 'userCanUpload', 'onUserSignup', 'onEncoderNotifyIsDone', 'executeEveryMinute',
+            'getHeadCode', 'getFooterCode'];
         foreach ($overrides as $name) {
             $this->assertArrayHasKey($name, $base, "PluginAbstract::{$name}() no longer exists in AVideo");
             $this->assertArrayHasKey($name, $mine, "MagicBusiness::{$name}() missing");
@@ -120,6 +121,30 @@ final class AvideoContractTest extends TestCase
         $this->assertMatchesRegularExpression('/class PluginDependency.*?function __construct\(\$pluginName, \$reason = \'\', \$required = true\)/s', $src);
         $api = $this->source('plugin/API/API.php');
         $this->assertStringContainsString('public function __construct($message = "api not started or not found", $error = true, $response = [])', $api);
+    }
+
+    public function testBrandingHooksAndMarkupWeStyleStillExist(): void
+    {
+        // head and footer code: the two hooks that deliver the MagicHand stylesheet and footer without touching core
+        $plugins = $this->source('plugin/AVideoPlugin.php');
+        $this->assertStringContainsString('public static function getHeadCode()', $plugins);
+        $this->assertStringContainsString('$str .= $p->getHeadCode();', $plugins);
+        $this->assertStringContainsString('public static function getFooterCode()', $plugins);
+        $this->assertStringContainsString('$str .= $p->getFooterCode();', $plugins);
+        $this->assertStringContainsString('AVideoPlugin::getHeadCode()', $this->source('view/include/head.php'));
+
+        $footer = $this->source('view/include/footer.php');
+        $this->assertStringContainsString('AVideoPlugin::getFooterCode()', $footer);
+        $this->assertStringContainsString('<div id="pluginFooterCode"', $footer);
+        $this->assertStringContainsString('<footer style="<?php echo $advancedCustom->footerStyle; ?> display: none;" id="mainFooter">', $footer, 'theme.css hides #mainFooter (stock footer with the AVideo version)');
+        $this->assertStringContainsString('Powered by AVideo', $footer);
+
+        // the navbar logo and the sidebar markup the stylesheet and NavLinks rely on
+        $this->assertStringContainsString('id="mainNavbarLogo"', $this->source('view/include/navbarMenuAndLogo.php'));
+        $this->assertStringContainsString('AVideoPlugin::navBarButtons()', $this->source('view/include/navbarSidebar.php'));
+
+        // the theme link of AVideo and the switch the stylesheet has to coexist with
+        $this->assertStringContainsString('id="customCSS"', $this->source('view/include/head.php'));
     }
 
     public function testCoreTableWeNeverTouchExists(): void

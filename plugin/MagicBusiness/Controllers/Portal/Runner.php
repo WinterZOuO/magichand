@@ -75,7 +75,14 @@ final class Runner
             echo json_encode($r->payload, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_PARTIAL_OUTPUT_ON_ERROR);
             return;
         }
-        $layout = new \Page(['MagicHand ' . (string) ($r->view['portal'] ?? '')]);
+        // Fixed interface text goes through AVideo's translator (a locale file may translate it); data never does.
+        if (function_exists('__')) {
+            Html::setTranslator(static function (string $s): string {
+                return (string) __($s, true);
+            });
+        }
+        // The page title is the portal page's own ("Tutor dashboard - MagicHand"); the body class lets the stylesheet know it is a portal.
+        $layout = new \Page([(string) ($r->view['title'] ?? 'MagicHand')], 'mh-portal-page');
         echo Html::page($r->view);
         $layout->print();
     }

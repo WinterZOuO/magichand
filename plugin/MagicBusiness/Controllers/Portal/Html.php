@@ -11,9 +11,35 @@ use MagicBusiness\Services\Money;
  */
 final class Html
 {
+    /** Names of the portals, shown above the page title (translated, like every fixed interface string). */
+    private const PORTAL_LABELS = ['member' => 'Member area', 'tutor' => 'Tutor portal', 'admin' => 'Admin portal'];
+
+    /** @var (callable(string):string)|null translator for FIXED interface text; null = English as written */
+    private static $translator = null;
+
     public static function e($value): string
     {
         return htmlspecialchars((string) $value, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
+    }
+
+    /**
+     * Install the translator for the fixed interface text (titles, tab and column labels, buttons, help).
+     * Runner passes AVideo's __($s, true) so a locale file can translate the portals; unit tests leave it unset.
+     * Values that come from data (names, amounts, statuses in cells, select options) never go through it, and
+     * whatever it returns is escaped like any other string.
+     *
+     * @param (callable(string):string)|null $translator
+     */
+    public static function setTranslator(?callable $translator): void
+    {
+        self::$translator = $translator;
+    }
+
+    /** A fixed interface string, translated when a translator is installed. @param mixed $text */
+    private static function t($text): string
+    {
+        $text = (string) $text;
+        return $text !== '' && self::$translator !== null ? (string) (self::$translator)($text) : $text;
     }
 
     /** Address of a portal page. @param array<string,scalar> $params */
@@ -24,23 +50,34 @@ final class Html
     }
 
     /**
-     * Inner HTML of a page (the front controller puts it inside AVideo's layout).
+     * Inner HTML of a page (the front controller puts it inside AVideo's layout). The look comes from
+     * assets/css/theme.css (classes mh-*); Bootstrap 3 classes stay on every element so the page is still
+     * usable when the stylesheet is switched off.
      * @param array<string,mixed> $v view model
      */
     public static function page(array $v): string
     {
         $base = (string) ($v['base'] ?? '');
         $portal = (string) ($v['portal'] ?? '');
-        $out = '<div class="container-fluid mh-portal" id="mh-portal-' . self::e($portal) . '" style="padding-top:20px">';
-        $out .= '<ul class="nav nav-pills" style="margin-bottom:15px">';
+        $kicker = self::PORTAL_LABELS[$portal] ?? '';
+        $out = '<div class="container-fluid mh-portal mh-portal-' . self::e($portal) . '" id="mh-portal-' . self::e($portal) . '">';
+        $out .= '<header class="mh-portal-head"><div>'
+            . ($kicker !== '' ? '<p class="mh-kicker">' . self::e(self::t($kicker)) . '</p>' : '')
+            . '<h2 class="mh-title">' . self::e(self::t($v['title'] ?? '')) . '</h2></div></header>';
+        $out .= '<nav class="mh-tabs" aria-label="' . self::e(self::t('Sections')) . '"><ul class="nav nav-pills mh-nav">';
         foreach ($v['nav'] ?? [] as $n) {
-            $out .= '<li' . (!empty($n['active']) ? ' class="active"' : '') . '><a href="' . self::e(self::url($base, $portal, $n['page'])) . '">' . self::e($n['label']) . '</a></li>';
-        }
-        foreach ($v['portals'] ?? [] as $p) {
-            $out .= '<li class="pull-right"><a href="' . self::e(self::url($base, $p['portal'])) . '">' . self::e($p['label']) . '</a></li>';
+            $out .= '<li' . (!empty($n['active']) ? ' class="active"' : '') . '><a href="' . self::e(self::url($base, $portal, $n['page'])) . '"'
+                . (!empty($n['active']) ? ' aria-current="page"' : '') . '>' . self::e(self::t($n['label'])) . '</a></li>';
         }
         $out .= '</ul>';
-        $out .= '<h3>' . self::e($v['title'] ?? '') . '</h3>';
+        if (!empty($v['portals'])) {
+            $out .= '<ul class="nav nav-pills mh-nav-other">';
+            foreach ($v['portals'] as $p) {
+                $out .= '<li><a href="' . self::e(self::url($base, $p['portal'])) . '">' . self::e(self::t($p['label'])) . '</a></li>';
+            }
+            $out .= '</ul>';
+        }
+        $out .= '</nav>';
         if (!empty($v['notice'])) {
             $out .= self::notice((string) $v['notice']['level'], (string) $v['notice']['text']);
         }
@@ -54,30 +91,40 @@ final class Html
     private static function block(array $b, array $v): string
     {
         $id = self::e($b['id'] ?? '');
-        $title = isset($b['title']) && $b['title'] !== '' ? '<h4>' . self::e($b['title']) . '</h4>' : '';
+        $titleText = isset($b['title']) && $b['title'] !== '' ? self::e(self::t($b['title'])) : '';
+        $title = $titleText !== '' ? '<h3 class="mh-card-title">' . $titleText . '</h3>' : '';
         switch ($b['type'] ?? '') {
             case 'notice':
                 return self::notice((string) $b['level'], (string) $b['text']);
             case 'text':
-                return '<p class="mh-text">' . self::e($b['text']) . '</p>';
+                return '<p class="mh-text">' . self::e(self::t($b['text'])) . '</p>';
             case 'kv':
+                if (($v['page'] ?? '') === 'dashboard') {
+                    // dashboard figures as tiles; every other page keeps the key/value table
+                    $tiles = '';
+                    foreach ($b['rows'] as $r) {
+                        $tiles .= '<div class="mh-stat"><div class="mh-stat-label">' . self::e(self::t($r[0])) . '</div><div class="mh-stat-value">' . self::cell($r[1], $v) . '</div></div>';
+                    }
+                    return '<section class="mh-stats" id="kv-' . $id . '">' . ($titleText !== '' ? '<h3 class="mh-stats-title">' . $titleText . '</h3>' : '') . $tiles . '</section>';
+                }
                 $rows = '';
                 foreach ($b['rows'] as $r) {
-                    $rows .= '<tr><th style="width:30%">' . self::e($r[0]) . '</th><td>' . self::cell($r[1], $v) . '</td></tr>';
+                    $rows .= '<tr><th>' . self::e(self::t($r[0])) . '</th><td>' . self::cell($r[1], $v) . '</td></tr>';
                 }
-                return $title . '<table class="table table-condensed" id="kv-' . $id . '"><tbody>' . $rows . '</tbody></table>';
+                return '<section class="mh-card">' . $title . '<table class="table table-condensed mh-kv" id="kv-' . $id . '"><tbody>' . $rows . '</tbody></table></section>';
             case 'table':
-                return $title . self::table($b, $v);
+                return '<section class="mh-card">' . $title . self::table($b, $v) . '</section>';
             case 'form':
-                return $title . self::form($b, $v);
+                return '<section class="mh-card">' . $title . self::form($b, $v) . '</section>';
             case 'filter':
                 return self::filter($b, $v);
             case 'pager':
                 $p = (int) $b['p'];
                 $link = static function (int $to, string $label) use ($b, $v): string {
-                    return '<a class="btn btn-default btn-xs" href="' . self::e(self::url((string) $v['base'], (string) $v['portal'], (string) $b['page'], ['p' => $to] + $b['params'])) . '">' . self::e($label) . '</a> ';
+                    return '<a class="btn btn-default btn-xs" href="' . self::e(self::url((string) $v['base'], (string) $v['portal'], (string) $b['page'], ['p' => $to] + $b['params'])) . '">' . self::e(self::t($label)) . '</a>';
                 };
-                return '<p class="mh-pager">' . ($p > 1 ? $link($p - 1, 'Previous') : '') . 'Page ' . $p . ' ' . (!empty($b['hasNext']) ? $link($p + 1, 'Next') : '') . '</p>';
+                return '<nav class="mh-pager" aria-label="' . self::e(self::t('Pages')) . '">' . ($p > 1 ? $link($p - 1, 'Previous') : '')
+                    . '<span>' . self::e(self::t('Page')) . ' ' . $p . '</span>' . (!empty($b['hasNext']) ? $link($p + 1, 'Next') : '') . '</nav>';
         }
         return '';
     }
@@ -87,11 +134,11 @@ final class Html
     {
         $id = self::e($b['id'] ?? '');
         if (!$b['rows']) {
-            return '<p class="text-muted" id="tbl-' . $id . '">' . self::e($b['empty'] ?? 'Nothing to show.') . '</p>';
+            return '<p class="text-muted mh-empty" id="tbl-' . $id . '">' . self::e(self::t($b['empty'] ?? 'Nothing to show.')) . '</p>';
         }
-        $out = '<div class="table-responsive"><table class="table table-condensed table-striped" id="tbl-' . $id . '"><thead><tr>';
+        $out = '<div class="table-responsive"><table class="table table-condensed table-striped mh-table" id="tbl-' . $id . '"><thead><tr>';
         foreach ($b['columns'] as $label) {
-            $out .= '<th>' . self::e($label) . '</th>';
+            $out .= '<th scope="col">' . self::e(self::t($label)) . '</th>';
         }
         $out .= '</tr></thead><tbody>';
         foreach ($b['rows'] as $row) {
@@ -112,28 +159,29 @@ final class Html
         foreach ($b['fields'] as $f) {
             $out .= self::field($f);
         }
-        return $out . '<div class="form-group"><div class="col-sm-offset-3 col-sm-9"><button type="submit" class="btn btn-' . self::e($b['level'] ?? 'primary') . '">' . self::e($b['submit']) . '</button></div></div></form>';
+        return $out . '<div class="form-group"><div class="col-sm-offset-3 col-sm-9"><button type="submit" class="btn btn-' . self::e($b['level'] ?? 'primary') . ' mh-submit">' . self::e(self::t($b['submit'])) . '</button></div></div></form>';
     }
 
     /** A GET search form above a list. @param array<string,mixed> $b @param array<string,mixed> $v */
     private static function filter(array $b, array $v): string
     {
-        $out = '<form method="get" class="form-inline mh-filter" id="filter-' . self::e($b['id'] ?? '') . '" action="' . self::e(self::url((string) $v['base'], (string) $v['portal'])) . '" style="margin-bottom:10px">'
+        $out = '<form method="get" class="form-inline mh-filter" id="filter-' . self::e($b['id'] ?? '') . '" action="' . self::e(self::url((string) $v['base'], (string) $v['portal'])) . '">'
             . '<input type="hidden" name="' . Request::PAGE_PARAM . '" value="' . self::e($b['page']) . '">';
         foreach ($b['fields'] as $f) {
             $name = self::e($f['name']);
-            $out .= '<label for="q-' . $name . '" style="margin-right:4px">' . self::e($f['label']) . '</label> ';
+            $out .= '<div class="mh-filter-field"><label for="q-' . $name . '">' . self::e(self::t($f['label'])) . '</label>';
             if (($f['type'] ?? 'text') === 'select') {
-                $out .= '<select class="form-control" id="q-' . $name . '" name="' . $name . '" style="margin-right:10px">';
+                $out .= '<select class="form-control" id="q-' . $name . '" name="' . $name . '">';
                 foreach ($f['options'] as $ov => $ol) {
                     $out .= '<option value="' . self::e($ov) . '"' . ((string) $ov === (string) ($f['value'] ?? '') ? ' selected' : '') . '>' . self::e($ol) . '</option>';
                 }
-                $out .= '</select> ';
+                $out .= '</select>';
             } else {
-                $out .= '<input class="form-control" type="text" id="q-' . $name . '" name="' . $name . '" value="' . self::e($f['value'] ?? '') . '" style="margin-right:10px"> ';
+                $out .= '<input class="form-control" type="text" id="q-' . $name . '" name="' . $name . '" value="' . self::e($f['value'] ?? '') . '">';
             }
+            $out .= '</div>';
         }
-        return $out . '<button type="submit" class="btn btn-default">Filter</button></form>';
+        return $out . '<button type="submit" class="btn btn-default">' . self::e(self::t('Filter')) . '</button></form>';
     }
 
     /** @param array<string,mixed> $f */
@@ -146,7 +194,7 @@ final class Html
         if ($type === 'hidden') {
             return '<input type="hidden" name="' . $name . '" value="' . self::e($val) . '">';
         }
-        $out = '<div class="form-group"><label class="col-sm-3 control-label" for="f-' . $name . '">' . self::e($f['label'] ?? $f['name']) . '</label><div class="col-sm-9">';
+        $out = '<div class="form-group"><label class="col-sm-3 control-label" for="f-' . $name . '">' . self::e(self::t($f['label'] ?? $f['name'])) . '</label><div class="col-sm-9">';
         if ($type === 'textarea') {
             $out .= '<textarea class="form-control" rows="4" id="f-' . $name . '" name="' . $name . '"' . $req . '>' . self::e($val) . '</textarea>';
         } elseif ($type === 'select') {
@@ -162,7 +210,7 @@ final class Html
             $out .= '<input class="form-control" type="text" id="f-' . $name . '" name="' . $name . '" value="' . self::e($val) . '"' . $req . ($type === 'number' ? ' inputmode="decimal"' : '') . '>';
         }
         if (!empty($f['help'])) {
-            $out .= '<span class="help-block">' . self::e($f['help']) . '</span>';
+            $out .= '<span class="help-block">' . self::e(self::t($f['help'])) . '</span>';
         }
         return $out . '</div></div>';
     }
@@ -193,19 +241,19 @@ final class Html
             return '<a href="' . self::e(self::url((string) $v['base'], (string) ($l['portal'] ?? $v['portal']), (string) $l['page'], $l['params'] ?? [])) . '">' . self::e($cell['text']) . '</a>';
         }
         if (isset($cell['badge'])) {
-            return '<span class="label label-' . self::e($cell['level'] ?? 'default') . '">' . self::e($cell['badge']) . '</span>';
+            return '<span class="label label-' . self::e($cell['level'] ?? 'default') . ' mh-badge">' . self::e($cell['badge']) . '</span>';
         }
         if (isset($cell['button'])) {
-            return '<form method="post" style="display:inline" action="' . self::e(self::url((string) $v['base'], (string) $v['portal'])) . '">'
+            return '<form method="post" class="mh-inline-form" action="' . self::e(self::url((string) $v['base'], (string) $v['portal'])) . '">'
                 . self::hidden($v, (string) $cell['action'], $cell['fields'] ?? [])
-                . '<button type="submit" class="btn btn-xs btn-' . self::e($cell['level'] ?? 'default') . '">' . self::e($cell['button']) . '</button></form>';
+                . '<button type="submit" class="btn btn-xs btn-' . self::e($cell['level'] ?? 'default') . '">' . self::e(self::t($cell['button'])) . '</button></form>';
         }
         return '';
     }
 
     private static function notice(string $level, string $text): string
     {
-        return '<div class="alert alert-' . self::e($level) . ' mh-notice" role="alert">' . self::e($text) . '</div>';
+        return '<div class="alert alert-' . self::e($level) . ' mh-notice" role="alert">' . self::e(self::t($text)) . '</div>';
     }
 
     /**

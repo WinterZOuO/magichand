@@ -14,6 +14,7 @@ if (PHP_SAPI !== 'cli') {
     exit('Command line only');
 }
 
+require __DIR__ . '/cli-env.php';
 require_once __DIR__ . '/../../../videos/configuration.php';
 global $global;
 require_once $global['systemRootPath'] . 'plugin/AVideoPlugin.php';

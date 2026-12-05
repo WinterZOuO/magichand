@@ -11,6 +11,10 @@ payments, the revenue-sharing ledger, payouts and referrals, with three portals 
 Stripe (own signature verification, fixtures) and PayPal (stub) are UNVERIFIED against the real services until the owner supplies
 test keys.
 
+**Frontend:** AVideo stays the only frontend. It is branded as MagicHand (logo, favicon, colours, tutorial-catalogue home page, footer, and the
+three portals styled to match) with AVideo's own settings, the plugin's hooks and ONE stylesheet - no AVideo or third-party plugin file is
+edited. What, where, how to reapply it and what is not covered: `docs/frontend/THEME.md`; before/after screenshots: `docs/frontend/screenshots/`.
+
 | Component | Version (pinned) | Source |
 |---|---|---|
 | AVideo Streamer | `v29.10.0` (`c9c724b87240d1c579add2bb0d478cdefb9cacf5`) | github.com/WWBN/AVideo |
@@ -30,6 +34,7 @@ bash deployment/scripts/build-images.sh       # fetch the pinned official source
 bash deployment/scripts/make-certs.sh         # local dev CA + certificate in deployment/certs/ (gitignored)
 docker compose up -d                          # first start runs AVideo's own installer (2-4 min)
 docker compose exec streamer php plugin/MagicBusiness/install/migrate.php up   # Phase 1 schema (idempotent)
+bash deployment/scripts/apply-branding.sh     # MagicHand look in AVideo's own settings (idempotent; `check` only reports)
 ```
 
 * Site: <https://localhost:8443/> (browsers warn until you trust `deployment/certs/ca.crt`; dev only). Encoder UI: <https://localhost:8443/Encoder/>.
@@ -37,7 +42,7 @@ docker compose exec streamer php plugin/MagicBusiness/install/migrate.php up   #
   (accounts are created by `bash tests/acceptance/20-accounts.sh`). No secret is stored in this repository's tracked files.
 * Portals (sign in at `/user` first): `/plugin/MagicBusiness/view/member/index.php`, `.../view/tutor/index.php`,
   `.../view/admin/index.php` (page selector `?section=<page>`, `&format=json` for JSON). Pages and actions:
-  `docs/phase-1/API-SPECIFICATION.md`. Links to the portals are not yet in AVideo's menus (follow-up).
+  `docs/phase-1/API-SPECIFICATION.md`. Signed-in users also find the links to their portals in AVideo's sidebar.
 * Payment simulator (development only): set `MH_DEV_PAYMENT_SIMULATOR=1` and a long random `MH_PAYSIM_SECRET` in `.env`
   (`.env.example` keeps both off), restart the Streamer; a member's checkout then opens the page `section=simulator`.
   Never enable it in production.
@@ -47,7 +52,7 @@ docker compose exec streamer php plugin/MagicBusiness/install/migrate.php up   #
 ## Tests
 
 ```bash
-bash deployment/scripts/run-tests.sh          # THE plugin test command (PHPUnit): OK (314 tests, 4651 assertions)
+bash deployment/scripts/run-tests.sh          # THE plugin test command (PHPUnit): OK (353 tests, 5063 assertions)
 bash tests/acceptance/run-all.sh              # black-box acceptance against the live stack, about 20 minutes (FULL=1 adds the heavy scripts)
 bash tests/acceptance/80-phase1-workflow.sh   # only the Phase 1 workflow (13 steps + refund, hardening, referrals, membership), about 10 minutes
 ```
@@ -63,7 +68,8 @@ deployment/                           versions.env (pins), image build files, Ap
 plugin/MagicBusiness/                 the independent AVideo plugin (bind-mounted read-only into the Streamer; tables prefixed mh_)
   Services/ Controllers/Portal/ view/  business services, portal controllers, front controllers view/{member,tutor,admin}/index.php
   install/migrations/                  numbered SQL migrations with rollback files (0001-0006)
-tests/                                phpunit.xml.dist + tests/acceptance/ (black-box scripts); plugin tests live in plugin/MagicBusiness/tests/
+  install/branding.php, Services/Theme.php, Services/Branding.php, assets/{css,brand}/   the MagicHand look (docs/frontend/THEME.md)
+tests/                                phpunit.xml.dist + tests/acceptance/ (black-box scripts) + tests/visual/ (screenshots with the official Playwright image); plugin tests live in plugin/MagicBusiness/tests/
 docs/                                 see below
 vendor-src/                           pinned clones of the official repos (gitignored, never edited)
 ```
@@ -81,6 +87,9 @@ vendor-src/                           pinned clones of the official repos (gitig
 | `docs/architecture/SECURITY-DESIGN.md` | threat model, implemented controls, upstream findings, Phase 1 security review |
 | `docs/database/DATABASE-SCHEMA.md` | `mh_*` conventions and the 23 tables |
 | `docs/phase-0/DEPLOYMENT.md` | install, operate, back up, restore, upgrade, production design |
+| `docs/frontend/THEME.md` | the MagicHand look: what changed and where, reapply on a fresh stack or after an AVideo upgrade, change colours or logo, limitations, owner questions |
+| `docs/frontend/THEME-RECONNAISSANCE.md` | verified facts about AVideo v29.10.0 theming (hooks, CSS load order, settings, stock markup) with file references |
+| `docs/frontend/PROGRESS.md`, `docs/frontend/screenshots/` | branding progress log; before/after screenshots at 1440 and 390 px |
 | `docs/phase-0/CODEBASE-RECONNAISSANCE.md` | verified facts about AVideo/Encoder with file/class/method references; UNVERIFIED register |
 | `docs/phase-0/ACCEPTANCE-REPORT.md` | Phase 0 acceptance checklist with evidence |
 | `docs/PHASE-0-*.md` | short pointers to the Phase 0 documents |

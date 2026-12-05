@@ -1,0 +1,1100 @@
+/*
+ * MagicHand theme for AVideo v29.10.0.
+ *
+ * Delivered by MagicBusiness::getHeadCode() as ONE <link id="mh-theme"> (Services/Theme.php); nothing in AVideo or in any
+ * other plugin is edited. Switch it off with the plugin option "themeEnabled" (admin > Plugins > MagicBusiness) and AVideo
+ * looks stock again. How to change colours or the logo: docs/frontend/THEME.md.
+ *
+ * Rules of this file
+ *   - No import rules, no external URL, no web font: nothing is requested from a third party.
+ *   - Colours, radius, shadow and font are the tokens below; change a token, not 40 rules.
+ *   - AVideo's Layout plugin loads this link after the AVideo and Bootstrap sheets and before the player sheets, so
+ *     selectors start with "body" (or "html body" for the player) to win without !important.
+ *   - Light theme only: AVideo's dark-mode switch is off by default (Layout.canToogleDarkAndLightMode).
+ *
+ * Sections: 1 tokens - 2 base - 3 navbar - 4 sidebar - 5 buttons - 6 forms - 7 components - 8 tables - 9 home catalogue
+ *           10 watch page - 11 player - 12 footer - 13 banners and loader - 14 portals (member, tutor, admin) - 15 small screens
+ */
+
+/* ---------------------------------------------------------------- 1 tokens */
+:root {
+  --mh-navy: #1E1440;
+  --mh-navy-deep: #140D33;
+  --mh-purple: #6D28D9;
+  --mh-purple-dark: #5B21B6;
+  --mh-purple-soft: #EDE5FB;
+  --mh-violet: #8B5CF6;
+  --mh-lavender: #F4F2FA;
+  --mh-line: #E2DDF0;
+  --mh-line-strong: #CFC8E6;
+  --mh-muted: #6B6488;
+  --mh-gold: #F5B83D;
+  --mh-white: #FFFFFF;
+
+  /* status colours: background / text pairs, all at least 4.5:1 */
+  --mh-ok-bg: #E3F4EA;      --mh-ok: #14633A;
+  --mh-warn-bg: #FFF1D6;    --mh-warn: #7A4B00;
+  --mh-bad-bg: #FDE3E3;     --mh-bad: #9B1C1C;
+  --mh-info-bg: #E5E9FB;    --mh-info: #2E3A8C;
+  --mh-neutral-bg: #ECE9F6; --mh-neutral: #4B4470;
+
+  --mh-radius: 12px;
+  --mh-radius-sm: 8px;
+  --mh-shadow: 0 1px 2px rgba(30, 20, 64, .06), 0 6px 18px rgba(30, 20, 64, .08);
+  --mh-shadow-lift: 0 2px 4px rgba(30, 20, 64, .08), 0 12px 28px rgba(30, 20, 64, .16);
+  --mh-focus: 0 0 0 3px rgba(109, 40, 217, .28);
+  /* Poppins is the brand face but is NOT shipped (no web font, no third-party request): visitors without it get the system fonts.
+     The Traditional Chinese families come after the Latin ones so that Chinese text uses Traditional (Hong Kong / Taiwan) letter
+     forms instead of whatever CJK font the device falls back to. */
+  --mh-font: Poppins, 'Segoe UI', 'Helvetica Neue', Arial, 'PingFang HK', 'Microsoft JhengHei', 'Noto Sans CJK TC', 'Noto Sans TC', sans-serif;
+}
+
+/* ------------------------------------------------------------------ 2 base */
+html {
+  background-color: var(--mh-lavender);
+}
+
+html body {
+  font-family: var(--mh-font);
+  color: var(--mh-navy);
+  background-color: var(--mh-lavender);
+  -webkit-font-smoothing: antialiased;
+}
+
+h1, h2, h3, h4, h5, h6, .h1, .h2, .h3, .h4, .h5, .h6 {
+  font-family: var(--mh-font);
+  color: var(--mh-navy);
+  font-weight: 600;
+}
+
+a {
+  color: var(--mh-purple);
+}
+
+a:hover, a:focus {
+  color: var(--mh-purple-dark);
+}
+
+body .text-muted {
+  color: var(--mh-muted);
+}
+
+body hr {
+  border-top-color: var(--mh-line);
+}
+
+::selection {
+  background: var(--mh-purple-soft);
+  color: var(--mh-navy);
+}
+
+body a:focus-visible, body button:focus-visible, body input:focus-visible, body select:focus-visible, body textarea:focus-visible {
+  outline: 2px solid var(--mh-violet);
+  outline-offset: 2px;
+}
+
+/* ---------------------------------------------------------------- 3 navbar */
+body #mainNavBar, body .navbar-default {
+  background-color: var(--mh-white);
+  border-color: var(--mh-line);
+  box-shadow: 0 1px 0 var(--mh-line), 0 6px 20px rgba(30, 20, 64, .06);
+}
+
+body #mainNavBar .btn-default, body #mainNavBar .btn-default:focus {
+  background: transparent;
+  border-color: transparent;
+  color: var(--mh-navy);
+}
+
+body #mainNavBar .btn-default:hover, body #mainNavBar .btn-default:active, body #mainNavBar .open > .dropdown-toggle.btn-default {
+  background: var(--mh-purple-soft);
+  border-color: transparent;
+  color: var(--mh-purple-dark);
+}
+
+body #mainNavBar .hamburger .line {
+  stroke: var(--mh-navy);
+}
+
+/* AVideo prints the logo as <img width="250" height="70">; the logo file is a 2x raster of a compact lockup, so show it by height */
+body #mainNavbarLogo img {
+  height: auto;
+  width: auto;
+  max-width: 100%;
+  max-height: 44px;
+}
+
+/* AVideo narrows the logo link to 95 px (up to 767 px wide) and 60 px (up to 400 px wide) to leave room for the icons: at that
+   width the wordmark is about 8 px high. The icons still fit with this much. */
+@media (max-width: 767px) {
+  body #mainNavBar #mainNavbarLogo {
+    max-width: 150px;
+  }
+}
+
+@media (max-width: 400px) {
+  body #mainNavBar #mainNavbarLogo {
+    max-width: 122px;
+  }
+}
+
+body #mainNavBar .form-control {
+  background: var(--mh-lavender);
+  border-color: var(--mh-line);
+}
+
+body #mainNavBar .form-control:focus {
+  background: var(--mh-white);
+}
+
+body #mainNavBar #buttonSearch {
+  background: var(--mh-purple);
+  border-color: var(--mh-purple);
+  color: #fff;
+}
+
+body #mainNavBar #buttonSearch:hover {
+  background: var(--mh-purple-dark);
+  border-color: var(--mh-purple-dark);
+  color: #fff;
+}
+
+/* the sign-in / upload buttons AVideo draws as green or blue buttons */
+body #mainNavBar .btn-success, body #mainNavBar .btn-primary {
+  background: var(--mh-purple);
+  border-color: var(--mh-purple);
+  color: #fff;
+}
+
+body #mainNavBar .btn-success:hover, body #mainNavBar .btn-primary:hover {
+  background: var(--mh-purple-dark);
+  border-color: var(--mh-purple-dark);
+  color: #fff;
+}
+
+/* ---------------------------------------------------------------- 4 sidebar */
+/* AVideo draws the signed-in menu as a stack of blue / green / red / grey buttons (btn-primary, btn-success, btn-danger,
+   btn-default) with inline border-radius values that join them into groups. One calm menu instead: flat items, purple icons. */
+body #sideBarContainer, body #sidebar {
+  background-color: var(--mh-white);
+  border-right: 1px solid var(--mh-line);
+  font-family: var(--mh-font);
+}
+
+body #sideBarContainer a.btn-block, body #sideBarContainer a.btn-block:focus, body #sideBarContainer a.nav-link {
+  background: transparent;
+  border: 0;
+  border-radius: var(--mh-radius-sm) !important; /* !important: the markup sets border-radius inline */
+  box-shadow: none;
+  color: var(--mh-navy);
+  font-weight: 500;
+  text-align: left;
+}
+
+body #sideBarContainer a.btn-block:hover, body #sideBarContainer a.btn-block:active, body #sideBarContainer a.nav-link:hover, body #sideBarContainer a.nav-link:focus {
+  background: var(--mh-lavender);
+  color: var(--mh-purple-dark);
+}
+
+body #sideBarContainer li.active > a, body #sideBarContainer li.active > a:hover, body #sideBarContainer li.active > a:focus {
+  background: var(--mh-purple-soft);
+  color: var(--mh-purple-dark);
+  font-weight: 600;
+}
+
+body #sideBarContainer a i, body #sideBarContainer a .fas, body #sideBarContainer a .far, body #sideBarContainer a .fa, body #sideBarContainer a .fa-solid {
+  color: var(--mh-purple);
+}
+
+body #sideBarContainer hr {
+  border-top-color: var(--mh-line);
+}
+
+body #sideBarContainer strong {
+  color: var(--mh-muted);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: .04em;
+  text-transform: uppercase;
+}
+
+/* the portal links added by MagicBusiness (Services/NavLinks.php): a little more prominent than the stock items */
+body #sideBarContainer a.btn-block.mh-nav-link {
+  background: var(--mh-purple-soft);
+  color: var(--mh-purple-dark);
+  font-weight: 600;
+  margin-bottom: 4px;
+}
+
+body #sideBarContainer a.btn-block.mh-nav-link:hover, body #sideBarContainer a.btn-block.mh-nav-link:focus {
+  background: var(--mh-purple);
+  color: #fff;
+}
+
+body #sideBarContainer a.btn-block.mh-nav-link:hover i, body #sideBarContainer a.btn-block.mh-nav-link:hover .fas {
+  color: #fff;
+}
+
+/* --------------------------------------------------------------- 5 buttons */
+body .btn {
+  border-radius: var(--mh-radius-sm);
+  font-weight: 500;
+  transition: background-color .15s ease, border-color .15s ease, box-shadow .15s ease, color .15s ease;
+}
+
+body .btn:focus-visible, body .btn:focus {
+  box-shadow: var(--mh-focus);
+}
+
+body .btn-default {
+  background-color: var(--mh-white);
+  border-color: var(--mh-line-strong);
+  color: var(--mh-navy);
+}
+
+body .btn-default:hover, body .btn-default:focus, body .btn-default:active, body .btn-default.active, body .open > .dropdown-toggle.btn-default {
+  background-color: var(--mh-lavender);
+  border-color: var(--mh-purple);
+  color: var(--mh-purple-dark);
+}
+
+body .btn-primary, body .btn-info {
+  background-color: var(--mh-purple);
+  border-color: var(--mh-purple);
+  color: #fff;
+}
+
+body .btn-primary:hover, body .btn-primary:focus, body .btn-primary:active, body .btn-primary.active,
+body .btn-info:hover, body .btn-info:focus, body .btn-info:active, body .open > .dropdown-toggle.btn-primary {
+  background-color: var(--mh-purple-dark);
+  border-color: var(--mh-purple-dark);
+  color: #fff;
+}
+
+body .btn-success {
+  background-color: #1F7A5A;
+  border-color: #1F7A5A;
+  color: #fff;
+}
+
+body .btn-success:hover, body .btn-success:focus, body .btn-success:active {
+  background-color: #17634A;
+  border-color: #17634A;
+  color: #fff;
+}
+
+body .btn-warning {
+  background-color: var(--mh-gold);
+  border-color: var(--mh-gold);
+  color: var(--mh-navy);
+}
+
+body .btn-warning:hover, body .btn-warning:focus, body .btn-warning:active {
+  background-color: #E5A62A;
+  border-color: #E5A62A;
+  color: var(--mh-navy);
+}
+
+body .btn-danger {
+  background-color: #B42318;
+  border-color: #B42318;
+  color: #fff;
+}
+
+body .btn-danger:hover, body .btn-danger:focus, body .btn-danger:active {
+  background-color: #912018;
+  border-color: #912018;
+  color: #fff;
+}
+
+body .btn-link {
+  color: var(--mh-purple);
+}
+
+body .btn-link:hover {
+  color: var(--mh-purple-dark);
+}
+
+/* ------------------------------------------------------------------ 6 forms */
+body .form-control {
+  border: 1px solid var(--mh-line-strong);
+  border-radius: var(--mh-radius-sm);
+  box-shadow: none;
+  color: var(--mh-navy);
+}
+
+body .form-control:focus {
+  border-color: var(--mh-purple);
+  box-shadow: var(--mh-focus);
+}
+
+body .form-control[disabled], body .form-control[readonly] {
+  background-color: var(--mh-lavender);
+}
+
+body label, body .control-label {
+  color: var(--mh-navy);
+  font-weight: 600;
+}
+
+body .help-block {
+  color: var(--mh-muted);
+}
+
+body input[type="checkbox"], body input[type="radio"] {
+  accent-color: var(--mh-purple);
+}
+
+body .input-group-addon {
+  background: var(--mh-lavender);
+  border-color: var(--mh-line-strong);
+  color: var(--mh-muted);
+}
+
+/* ------------------------------------------------------------ 7 components */
+body .panel {
+  border-color: var(--mh-line);
+  border-radius: var(--mh-radius);
+  box-shadow: var(--mh-shadow);
+}
+
+body .panel-default > .panel-heading {
+  background-color: var(--mh-lavender);
+  border-color: var(--mh-line);
+  color: var(--mh-navy);
+}
+
+body .dropdown-menu {
+  border-color: var(--mh-line);
+  border-radius: 10px;
+  box-shadow: var(--mh-shadow-lift);
+}
+
+body .dropdown-menu > li > a:hover, body .dropdown-menu > li > a:focus {
+  background-color: var(--mh-lavender);
+  color: var(--mh-purple-dark);
+}
+
+body .dropdown-menu > .active > a, body .dropdown-menu > .active > a:hover {
+  background-color: var(--mh-purple);
+  color: #fff;
+}
+
+body .modal-content {
+  border: 0;
+  border-radius: 14px;
+  box-shadow: var(--mh-shadow-lift);
+}
+
+body .nav-pills > li > a {
+  border-radius: 999px;
+  color: var(--mh-navy);
+  font-weight: 500;
+}
+
+body .nav-pills > li > a:hover, body .nav-pills > li > a:focus {
+  background-color: var(--mh-purple-soft);
+  color: var(--mh-purple-dark);
+}
+
+body .nav-pills > li.active > a, body .nav-pills > li.active > a:hover, body .nav-pills > li.active > a:focus {
+  background-color: var(--mh-purple);
+  color: #fff;
+}
+
+body .nav-tabs > li.active > a, body .nav-tabs > li.active > a:hover {
+  color: var(--mh-purple-dark);
+  border-bottom-color: transparent;
+}
+
+body .pagination > .active > a, body .pagination > .active > span {
+  background-color: var(--mh-purple);
+  border-color: var(--mh-purple);
+  color: #fff;
+}
+
+body .pagination > li > a {
+  color: var(--mh-purple);
+}
+
+/* labels and badges: one soft palette for every status AVideo or MagicBusiness shows */
+body .label {
+  border-radius: 999px;
+  font-weight: 600;
+  letter-spacing: .01em;
+  padding: .3em .75em .35em;
+}
+
+body .label-default {
+  background-color: var(--mh-neutral-bg);
+  color: var(--mh-neutral);
+}
+
+body .label-primary {
+  background-color: var(--mh-purple-soft);
+  color: var(--mh-purple-dark);
+}
+
+body .label-success {
+  background-color: var(--mh-ok-bg);
+  color: var(--mh-ok);
+}
+
+body .label-info {
+  background-color: var(--mh-info-bg);
+  color: var(--mh-info);
+}
+
+body .label-warning {
+  background-color: var(--mh-warn-bg);
+  color: var(--mh-warn);
+}
+
+body .label-danger {
+  background-color: var(--mh-bad-bg);
+  color: var(--mh-bad);
+}
+
+body .badge {
+  background-color: var(--mh-purple);
+}
+
+body .alert {
+  border-radius: var(--mh-radius-sm);
+  border-width: 1px 1px 1px 4px;
+}
+
+body .alert-success {
+  background-color: var(--mh-ok-bg);
+  border-color: var(--mh-ok);
+  color: var(--mh-ok);
+}
+
+body .alert-info {
+  background-color: var(--mh-info-bg);
+  border-color: var(--mh-info);
+  color: var(--mh-info);
+}
+
+body .alert-warning {
+  background-color: var(--mh-warn-bg);
+  border-color: var(--mh-warn);
+  color: var(--mh-warn);
+}
+
+body .alert-danger {
+  background-color: var(--mh-bad-bg);
+  border-color: var(--mh-bad);
+  color: var(--mh-bad);
+}
+
+body .progress {
+  border-radius: 999px;
+  box-shadow: none;
+}
+
+body .progress-bar {
+  background-color: var(--mh-purple);
+}
+
+body .progress-bar-danger {
+  background-color: var(--mh-gold);
+}
+
+/* ---------------------------------------------------------------- 8 tables */
+body .table > thead > tr > th {
+  background-color: var(--mh-lavender);
+  border-bottom: 1px solid var(--mh-line);
+  color: var(--mh-muted);
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: .04em;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+
+body .table > tbody > tr > td, body .table > tbody > tr > th {
+  border-top-color: var(--mh-line);
+  vertical-align: middle;
+}
+
+body .table-striped > tbody > tr:nth-of-type(odd) {
+  background-color: #FBFAFE;
+}
+
+body .table-hover > tbody > tr:hover, body .table > tbody > tr:hover {
+  background-color: var(--mh-purple-soft);
+}
+
+/* ------------------------------------------------ 9 home: tutorial catalogue */
+body h3.galleryTitle {
+  font-size: 20px;
+  font-weight: 600;
+  padding: 24px 6px 10px;
+}
+
+body .galleryTitle a, body .galleryTitle {
+  color: var(--mh-navy);
+}
+
+body .galleryTitle i, body .galleryTitle .fas, body .galleryTitle .far {
+  color: var(--mh-purple);
+}
+
+body .galleryTitle a:hover {
+  color: var(--mh-purple);
+}
+
+body .galleryVideo .aspectRatio16_9, body .galleryVideo .thumbsImage {
+  border-radius: var(--mh-radius);
+  overflow: hidden;
+}
+
+body .galleryVideo .thumbsImageContainer {
+  border-radius: var(--mh-radius);
+  box-shadow: var(--mh-shadow);
+  transition: box-shadow .18s ease, transform .18s ease;
+}
+
+body .galleryVideo:hover .thumbsImageContainer, body .galleryVideo:focus-within .thumbsImageContainer {
+  box-shadow: var(--mh-shadow-lift);
+  transform: translateY(-2px);
+}
+
+body .galleryVideo .title, body .galleryVideo .galeryDetailsContent a {
+  color: var(--mh-navy);
+  font-weight: 600;
+}
+
+body .galleryVideo .galeryDetailsContent a:hover {
+  color: var(--mh-purple);
+}
+
+body .galleryVideo .videoViews, body .galleryVideo .videoHumanTime, body .galleryVideo .videoChannel {
+  color: var(--mh-muted);
+}
+
+body .galleryVideo time.duration {
+  background: rgba(20, 13, 51, .85);
+  border-radius: 6px;
+  color: #fff;
+  font-weight: 500;
+}
+
+body .galleryVideo .videoCategoryLabel {
+  background: var(--mh-purple-soft);
+  color: var(--mh-purple-dark);
+}
+
+/* hero ("featured") video */
+body .gallery-featured-wrap {
+  background: var(--mh-white);
+  border-radius: 16px;
+  box-shadow: var(--mh-shadow);
+  margin: 18px 0 8px;
+  overflow: hidden;
+}
+
+body .gallery-featured-title {
+  color: var(--mh-navy);
+  font-size: 28px;
+  font-weight: 600;
+}
+
+body .gallery-featured-body .galleryTags .label {
+  background: var(--mh-purple-soft);
+  color: var(--mh-purple-dark);
+}
+
+/* ----------------------------------------------------------- 10 watch page */
+/* AVideo 29 already draws the details card (view/css/videoDetails.css: 16px radius, pill action buttons); only colours here. */
+body .videoDetailsPanel {
+  border-radius: 16px;
+  box-shadow: var(--mh-shadow);
+}
+
+body .videoDetailsPanel > .panel-footer {
+  border-color: var(--mh-line);
+}
+
+body .videoDetailsHeader h1 {
+  color: var(--mh-navy);
+}
+
+body .videoDetailsMenus .nav-tabs > li.active > a, body .videoDetailsMenus .nav-pills > li.active > a {
+  background-color: var(--mh-purple);
+  border-color: var(--mh-purple);
+  color: #fff;
+}
+
+body .videoDetailsActionButtons .btn:hover, body .videoDetailsActionButtons .btn:focus {
+  background-color: var(--mh-purple-soft);
+  color: var(--mh-purple-dark);
+}
+
+/* ---------------------------------------------------------------- 11 player */
+html body .video-js {
+  font-family: var(--mh-font);
+}
+
+html body .video-js .vjs-play-progress, html body .video-js .vjs-volume-level {
+  background-color: var(--mh-violet);
+}
+
+html body .video-js .vjs-play-progress:before {
+  color: var(--mh-gold);
+}
+
+html body .video-js .vjs-load-progress div {
+  background-color: rgba(255, 255, 255, .35);
+}
+
+html body .video-js .vjs-control-bar {
+  background-color: rgba(20, 13, 51, .88);
+}
+
+html body .video-js .vjs-big-play-button {
+  background-color: rgba(109, 40, 217, .92);
+  border: 2px solid #fff;
+  border-radius: 50%;
+}
+
+html body .video-js:hover .vjs-big-play-button, html body .video-js .vjs-big-play-button:focus {
+  background-color: var(--mh-purple-dark);
+}
+
+html body .video-js .vjs-button:hover, html body .video-js .vjs-menu-button:hover {
+  color: var(--mh-gold);
+}
+
+html body .video-js .vjs-menu li.vjs-selected, html body .video-js .vjs-menu li.vjs-selected:hover {
+  background-color: var(--mh-violet);
+  color: #fff;
+}
+
+/* --------------------------------------------------------------- 12 footer */
+/* The stock footer prints "Powered by AVideo Platform v29.10.0" (the exact version) to every visitor. Its inline style
+   says display:none and a script fades it in, hence !important. MagicBusiness::getFooterCode() draws the replacement. */
+body #mainFooter {
+  display: none !important;
+}
+
+body .mh-footer {
+  background: var(--mh-navy);
+  border-top: 3px solid var(--mh-gold);
+  /* A page shorter than the window ends in the footer; this paints the footer's navy on down to the window's bottom edge instead of
+     leaving a light band under it (the shadow is the footer's box grown by 50vh on every side and moved down by 50vh: it starts at the
+     footer's top edge and reaches 100vh below its bottom edge). A shadow is not part of the page's scrollable area, so it never makes
+     a page scroll. */
+  box-shadow: 0 50vh 0 50vh var(--mh-navy);
+  clear: both;
+  color: #CFC8EA;
+  font-family: var(--mh-font);
+  margin-top: 56px;
+  padding: 36px 16px 28px;
+  text-align: center;
+}
+
+body .mh-footer a {
+  color: #E7E1FF;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+body .mh-footer a:hover, body .mh-footer a:focus {
+  color: var(--mh-gold);
+}
+
+body .mh-footer-inner {
+  margin: 0 auto;
+  max-width: 920px;
+}
+
+body .mh-footer-brand {
+  display: inline-block;
+  text-decoration: none;
+}
+
+body .mh-footer-brand img {
+  display: block;
+  height: 36px;
+  margin: 0 auto;
+  width: auto;
+}
+
+body .mh-footer-wordmark {
+  color: #fff;
+  font-size: 22px;
+  font-weight: 700;
+}
+
+body .mh-footer-tagline {
+  color: #CFC8EA;
+  font-size: 14px;
+  margin: 12px 0 14px;
+}
+
+body .mh-footer-links {
+  list-style: none;
+  margin: 0 0 18px;
+  padding: 0;
+}
+
+body .mh-footer-links li {
+  display: inline-block;
+  margin: 0 12px;
+}
+
+body .mh-footer-links a {
+  font-weight: 500;
+  text-decoration: none;
+}
+
+body .mh-footer-legal {
+  border-top: 1px solid rgba(255, 255, 255, .14);
+  color: #B8B2D6;
+  font-size: 12px;
+  margin: 0;
+  padding-top: 16px;
+}
+
+/* ---------------------------------------------------- 13 banners and loader */
+body .cookiealert {
+  background: var(--mh-navy);
+  border-radius: 0;
+  color: #fff;
+  font-family: var(--mh-font);
+}
+
+body .cookiealert .acceptcookies, body .cookiealert .btn {
+  background: var(--mh-gold);
+  border-color: var(--mh-gold);
+  color: var(--mh-navy);
+  font-weight: 600;
+}
+
+body .cookiealert a {
+  color: #E7E1FF;
+}
+
+/* AVideo's page loader (Layout.pageLoader = "avideo", plugin/Layout/loaders/avideo.html) is three rings, blue / red / yellow,
+   drawn with an id rule, hence !important; the id carries a random prefix, hence the attribute selector */
+body [id*="avideoLoader"] {
+  border-top-color: var(--mh-purple) !important;
+}
+
+body [id*="avideoLoader"]::before {
+  border-top-color: var(--mh-violet) !important;
+}
+
+body [id*="avideoLoader"]::after {
+  border-top-color: var(--mh-gold) !important;
+}
+
+/* ------------------------------------------------------------- 14 portals */
+/* Markup: Controllers/Portal/Html.php. Every class here starts with mh-; nothing below touches AVideo pages. */
+body .mh-portal {
+  margin: 0 auto;
+  max-width: 1240px;
+  padding: 24px 16px 8px;
+}
+
+body .mh-portal-head {
+  align-items: flex-end;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 24px;
+  justify-content: space-between;
+  margin-bottom: 14px;
+}
+
+body .mh-kicker {
+  color: var(--mh-purple);
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: .08em;
+  margin: 0 0 2px;
+  text-transform: uppercase;
+}
+
+body .mh-title {
+  font-size: 28px;
+  font-weight: 700;
+  line-height: 1.2;
+  margin: 0;
+}
+
+body .mh-tabs {
+  align-items: center;
+  background: var(--mh-white);
+  border: 1px solid var(--mh-line);
+  border-radius: 26px;
+  box-shadow: var(--mh-shadow);
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  justify-content: space-between;
+  margin-bottom: 20px;
+  padding: 6px;
+}
+
+body .mh-tabs ul {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px;
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+body .mh-tabs .nav > li {
+  float: none;
+}
+
+body .mh-tabs .nav > li + li {
+  margin-left: 0;
+}
+
+body .mh-tabs .nav > li > a {
+  font-size: 14px;
+  padding: 7px 14px;
+}
+
+body .mh-tabs .mh-nav-other > li > a {
+  background: var(--mh-lavender);
+  color: var(--mh-purple-dark);
+  font-size: 13px;
+}
+
+body .mh-card {
+  background: var(--mh-white);
+  border: 1px solid var(--mh-line);
+  border-radius: var(--mh-radius);
+  box-shadow: var(--mh-shadow);
+  margin-bottom: 20px;
+  padding: 18px 20px;
+}
+
+body .mh-card-title {
+  font-size: 17px;
+  font-weight: 600;
+  margin: 0 0 12px;
+}
+
+body .mh-card .table-responsive {
+  border: 0;
+  margin-bottom: 0;
+}
+
+body .mh-card .table {
+  margin-bottom: 0;
+}
+
+body .mh-card .table > thead > tr > th:first-child {
+  border-top-left-radius: var(--mh-radius-sm);
+}
+
+body .mh-card .table > thead > tr > th:last-child {
+  border-top-right-radius: var(--mh-radius-sm);
+}
+
+body .mh-card .mh-kv th {
+  color: var(--mh-muted);
+  font-weight: 500;
+  width: 30%;
+}
+
+body .mh-empty {
+  color: var(--mh-muted);
+  margin: 0;
+}
+
+body .mh-text {
+  color: var(--mh-muted);
+  margin: 0 0 16px;
+}
+
+/* dashboard figures */
+body .mh-stats {
+  display: grid;
+  gap: 14px;
+  grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
+  margin-bottom: 20px;
+}
+
+body .mh-stats-title {
+  font-size: 13px;
+  font-weight: 700;
+  grid-column: 1 / -1;
+  letter-spacing: .06em;
+  margin: 4px 0 -4px;
+  text-transform: uppercase;
+  color: var(--mh-muted);
+}
+
+body .mh-stat {
+  background: var(--mh-white);
+  border: 1px solid var(--mh-line);
+  border-radius: var(--mh-radius);
+  box-shadow: var(--mh-shadow);
+  padding: 16px 18px;
+  position: relative;
+}
+
+body .mh-stat::before {
+  background: linear-gradient(180deg, var(--mh-violet), var(--mh-purple-dark));
+  border-radius: 4px;
+  bottom: 14px;
+  content: "";
+  left: 0;
+  position: absolute;
+  top: 14px;
+  width: 4px;
+}
+
+body .mh-stat-label {
+  color: var(--mh-muted);
+  font-size: 12.5px;
+  font-weight: 500;
+  line-height: 1.3;
+}
+
+body .mh-stat-value {
+  color: var(--mh-navy);
+  font-size: 24px;
+  font-variant-numeric: tabular-nums;
+  font-weight: 700;
+  line-height: 1.25;
+  margin-top: 4px;
+  overflow-wrap: anywhere;
+}
+
+body .mh-money {
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+/* a button drawn inside a table cell is a one-button POST form */
+body .mh-inline-form {
+  display: inline-block;
+  margin: 0;
+}
+
+body .mh-badge {
+  vertical-align: middle;
+}
+
+/* forms */
+body .mh-form .form-group {
+  margin-bottom: 14px;
+}
+
+body .mh-form .control-label {
+  padding-top: 7px;
+}
+
+body .mh-form .help-block {
+  font-size: 12.5px;
+}
+
+body .mh-filter {
+  align-items: center;
+  background: var(--mh-white);
+  border: 1px solid var(--mh-line);
+  border-radius: var(--mh-radius);
+  box-shadow: var(--mh-shadow);
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+  margin-bottom: 18px;
+  padding: 12px 14px;
+}
+
+body .mh-filter .mh-filter-field {
+  align-items: center;
+  display: flex;
+  gap: 6px;
+}
+
+body .mh-filter label {
+  color: var(--mh-muted);
+  font-size: 12.5px;
+  margin: 0;
+}
+
+body .mh-pager {
+  align-items: center;
+  color: var(--mh-muted);
+  display: flex;
+  gap: 10px;
+  margin: 4px 0 20px;
+}
+
+/* notices */
+body .mh-notice {
+  margin-bottom: 18px;
+}
+
+/* ---------------------------------------------------------- 15 small screens */
+@media (max-width: 767px) {
+  body .mh-portal {
+    padding: 14px 10px 4px;
+  }
+
+  body .mh-title {
+    font-size: 22px;
+  }
+
+  body .mh-tabs {
+    border-radius: var(--mh-radius);
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+  }
+
+  body .mh-tabs ul {
+    flex-wrap: nowrap;
+  }
+
+  body .mh-tabs .nav > li > a {
+    white-space: nowrap;
+  }
+
+  body .mh-stats {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  body .mh-stat-value {
+    font-size: 19px;
+  }
+
+  body .mh-card {
+    padding: 14px;
+  }
+
+  body .mh-form .control-label {
+    text-align: left;
+  }
+
+  body .mh-footer {
+    margin-top: 36px;
+  }
+
+  body .mh-footer-links li {
+    margin: 0 8px;
+  }
+
+  body .gallery-featured-title {
+    font-size: 21px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  body .btn, body .galleryVideo .thumbsImageContainer {
+    transition: none;
+  }
+
+  body .galleryVideo:hover .thumbsImageContainer {
+    transform: none;
+  }
+}

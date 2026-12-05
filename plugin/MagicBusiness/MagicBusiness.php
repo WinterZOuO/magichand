@@ -27,6 +27,7 @@ use MagicBusiness\Services\Hooks;
 use MagicBusiness\Services\Logger;
 use MagicBusiness\Services\PlaybackProbe;
 use MagicBusiness\Services\StatusService;
+use MagicBusiness\Services\Theme;
 
 class MagicBusiness extends PluginAbstract
 {
@@ -107,10 +108,18 @@ class MagicBusiness extends PluginAbstract
         $obj->playbackProbeVideoIds = '';
         $obj->playbackProbeUserIds = '';
 
+        // Look and feel: the MagicHand stylesheet and footer (Services/Theme.php, assets/css/theme.css, docs/frontend/THEME.md).
+        $obj->themeEnabled = true;
+        $obj->footerTermsUrl = '';
+        $obj->footerPrivacyUrl = '';
+
         self::addDataObjectHelper('logLevel', 'Log level', 'Minimum level written to the AVideo log (secrets are always redacted).');
         self::addDataObjectHelper('playbackProbeMode', 'Phase 0 playback probe', 'DEVELOPMENT ONLY and effective only when the environment variable MH_DEV_PLAYBACK_PROBE=1. off = inert. deny = refuse the listed videos to everyone except admins. grant = approve the listed videos ONLY for the listed users. Production access is decided by the Entitlement Service, never by this probe.');
         self::addDataObjectHelper('playbackProbeVideoIds', 'Probe video IDs', 'Comma-separated videos.id values the probe applies to.');
         self::addDataObjectHelper('playbackProbeUserIds', 'Probe user IDs', 'Comma-separated users.id values approved in grant mode.');
+        self::addDataObjectHelper('themeEnabled', 'MagicHand look', 'Load the MagicHand stylesheet and footer on every page. Turn it off to see stock AVideo again; nothing else changes.');
+        self::addDataObjectHelper('footerTermsUrl', 'Footer link: terms of service', 'Optional. An http(s) address or a path starting with / to your terms of service. The link is shown in the footer only when this is set.');
+        self::addDataObjectHelper('footerPrivacyUrl', 'Footer link: privacy policy', 'Optional. An http(s) address or a path starting with / to your privacy policy. The link is shown in the footer only when this is set.');
         return $obj;
     }
 
@@ -306,11 +315,59 @@ class MagicBusiness extends PluginAbstract
             }
             $roles = Container::fromAvideo()->roles()->resolve($usersId);
             $translate = static function (string $s): string {
-                return function_exists('__') ? (string) __($s) : $s;
+                return function_exists('__') ? (string) __($s, true) : $s;
             };
             return \MagicBusiness\Services\NavLinks::html($roles, (string) ($global['webSiteRootURL'] ?? '/'), $translate);
         } catch (\Throwable $e) {
             Logger::error('navBarButtons failed', ['exception' => get_class($e), 'message' => $e->getMessage()]);
+            return '';
+        }
+    }
+
+    // ------------------------------------------------------------------ look and feel ----
+
+    /**
+     * The MagicHand stylesheet: ONE <link> in the <head> of every page. AVideo's AVideoPlugin::getHeadCode() concatenates the
+     * result of all enabled plugins (view/include/head.php prints it). Off when the option themeEnabled is off.
+     * Never breaks the page: a failure gives no output.
+     */
+    public function getHeadCode()
+    {
+        try {
+            return $this->themeEnabled() ? Theme::headCode($this->assetUrl(Theme::STYLESHEET)) : '';
+        } catch (\Throwable $e) {
+            Logger::error('getHeadCode failed', ['exception' => get_class($e), 'message' => $e->getMessage()]);
+            return '';
+        }
+    }
+
+    /**
+     * The MagicHand footer (AVideo prints this inside #pluginFooterCode at the end of the page); the stock footer, which shows
+     * the AVideo version, is hidden by theme.css. Left out of modal iframes (the Contact form opens in one).
+     */
+    public function getFooterCode()
+    {
+        try {
+            if (!$this->themeEnabled() || (function_exists('isIframe') && isIframe())) {
+                return '';
+            }
+            global $global;
+            $obj = $this->getDataObject();
+            $translate = static function (string $s): string {
+                return function_exists('__') ? (string) __($s, true) : $s;
+            };
+            return Theme::footerCode(
+                (string) ($global['webSiteRootURL'] ?? '/'),
+                $translate,
+                $this->assetUrl(Theme::FOOTER_LOGO),
+                (int) gmdate('Y'),
+                [
+                    'Terms' => self::optionValue($obj->footerTermsUrl ?? null),
+                    'Privacy' => self::optionValue($obj->footerPrivacyUrl ?? null),
+                ]
+            );
+        } catch (\Throwable $e) {
+            Logger::error('getFooterCode failed', ['exception' => get_class($e), 'message' => $e->getMessage()]);
             return '';
         }
     }
@@ -322,6 +379,24 @@ class MagicBusiness extends PluginAbstract
     }
 
     // ------------------------------------------------------------------- internals ----
+
+    /** On unless the option says otherwise (an installation that never saved the option gets the default: on). */
+    private function themeEnabled(): bool
+    {
+        $obj = $this->getDataObject();
+        return !isset($obj->themeEnabled) || filter_var($obj->themeEnabled, FILTER_VALIDATE_BOOLEAN);
+    }
+
+    /** URL of a file below the AVideo root: AVideo's getURL() (cache-busting query, CDN aware); a plain URL where it is not loaded (unit tests). */
+    private function assetUrl(string $relative): string
+    {
+        if (function_exists('getURL')) {
+            return (string) getURL($relative);
+        }
+        global $global;
+        $file = dirname(__DIR__, 2) . '/' . $relative;
+        return rtrim((string) ($global['webSiteRootURL'] ?? '/'), '/') . '/' . $relative . '?cache=' . (is_file($file) ? (string) filemtime($file) : '0');
+    }
 
     private function hooks(): Hooks
     {

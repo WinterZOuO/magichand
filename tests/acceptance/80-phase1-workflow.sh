@@ -172,7 +172,15 @@ VID="$(jfield "$UP" videos_id)"; say "  upload response: $(printf '%s' "$UP" | s
 [[ "$VID" =~ ^[1-9][0-9]*$ ]] && ok "upload created videos.id=$VID" || { bad "upload returned no videos_id"; summary; exit 1; }
 encoded() { [ "$(db "SELECT status FROM videos WHERE id=$VID")" = a ]; }
 if wait_until "videos.id=$VID is encoded and active" "$ENC_WAIT" encoded; then ok "the Encoder processed the upload"; else bad "video not encoded in time"; summary; exit 1; fi
-FN="$(db "SELECT filename FROM videos WHERE id=$VID")"; MP4="$(sx sh -c "ls /var/www/html/AVideo/videos/$FN | grep -m1 '\\.mp4\$'" || true)"
+FN="$(db "SELECT filename FROM videos WHERE id=$VID")"
+mp4_name() { sx sh -c "ls /var/www/html/AVideo/videos/$FN | grep -m1 '\\.mp4\$'" || true; }
+mp4_present() { [ -n "$(mp4_name)" ]; }
+# AVideo sets the status to "a" (active) BEFORE it moves the rendition into place, and in between it clears its caches, which asks the Live
+# stats service (4 s timeout while nothing answers on this development stack; on a host whose DNS answers unknown names slowly the call
+# takes the whole timeout and the gap was measured at about 4 s). Reading the file list at the first moment the status is "a" is a race: wait
+# for the file itself, at most 60 s. The check "a progressive MP4 file exists" below still fails when the file never arrives.
+wait_until "the progressive MP4 rendition is on disk" 60 mp4_present || true
+MP4="$(mp4_name)"
 MP4_URL="$BASE/videos/$FN/$MP4"; say "  rendition: $MP4"
 expect "the video is owned by the tutor" "$TUTOR_ID" "$(db "SELECT users_id FROM videos WHERE id=$VID")"
 expect "a progressive MP4 file exists" ".mp4" "$MP4"

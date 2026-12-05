@@ -29,7 +29,7 @@ final class NavLinks
         }
         $out = '';
         foreach ($links as [$portal, $icon, $label]) {
-            $out .= '<li><div><a href="' . Html::e($base . $portal . '/index.php') . '" class="btn btn-default btn-block" style="border-radius: 0;">'
+            $out .= '<li><div><a href="' . Html::e($base . $portal . '/index.php') . '" class="btn btn-default btn-block mh-nav-link">'
                 . '<i class="' . Html::e($icon) . '"></i> <span class="menuLabel">' . Html::e($translate($label)) . '</span></a></div></li>';
         }
         return $out;

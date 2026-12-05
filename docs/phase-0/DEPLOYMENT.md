@@ -48,6 +48,8 @@ docker compose up -d
 docker compose ps            # streamer and encoder become "healthy"
 ```
 
+Then apply the MagicHand migrations and look: sections 10.1 and 11 (`migrate.php up`, `bash deployment/scripts/apply-branding.sh`).
+
 Patience: a start takes minutes, not seconds. Measured on this host (4-CPU Docker VM shared with other containers):
 `docker compose down` followed by `up -d` needed **203 s** until all services reported healthy (`60-persistence.sh`).
 Scripts and monitoring must wait for `healthy`, not for "running".
@@ -82,7 +84,7 @@ bash deployment/scripts/run-tests.sh                     # unit + DB integration
 bash deployment/scripts/run-tests.sh --testsuite unit    # unit only
 ```
 
-Expected (Phase 1): `OK (314 tests, 4651 assertions)` with PHPUnit 12.5 on PHP 8.5 (Phase 0: 76 tests; throw-away container;
+Expected (after the frontend-branding step): `OK (353 tests, 5063 assertions)` with PHPUnit 12.5 on PHP 8.5 (Phase 0: 76 tests; throw-away container;
 integration tests use scratch databases `mh_test_*` through an account that cannot touch the real databases; 4 to 10 minutes).
 
 ### Run the acceptance suite (black-box checks against the running stack)
@@ -147,6 +149,16 @@ The same `docker-compose.yml` is the production definition. Differences (all env
 2. **Secrets.** Run `gen-secrets.sh` on the server, keep `.env` mode 600, back it up in a secret
    manager. Compose passes secrets as environment variables (visible to anyone who can run
    `docker inspect`); for stricter setups move them to Docker/Swarm secrets or a secret manager (not done in Phase 0).
+   **Rotation** of `DB_MYSQL_PASSWORD`, `SYSTEM_ADMIN_PASSWORD` and `MH_PAYSIM_SECRET` on a running stack:
+   `bash deployment/scripts/rotate-secrets.sh` (updates MariaDB, the admin hash in AVideo and the Encoder, both
+   `configuration.php` files and `.env`, then recreates streamer + encoder; prints no value).
+   **Known leak path, closed for our scripts:** in the PHP CLI, `$_SERVER` holds the whole container environment and
+   AVideo core logs `$_SERVER` verbatim when a call is slow (e.g. `clearCache()` waiting on the Live stats service).
+   Every MagicBusiness CLI script (`install/{branding,job,migrate}.php`) therefore requires `install/cli-env.php`
+   first, which drops secret-named keys from `$_SERVER`/`$_ENV` (`getenv()` still works). Any other ad-hoc
+   `docker compose exec streamer php ...` that loads AVideo can still print them on a slow call; require
+   `plugin/MagicBusiness/install/cli-env.php` first there too. Web requests are not affected (Apache does not
+   pass the container environment into `$_SERVER`).
 3. **Do not publish the database.** It is not published by default; keep it that way.
 4. **Resource limits.** Raise `*_MEM_LIMIT` and `STREAMER_MAX_WORKERS` for the real hardware; set the
    Encoder `concurrent` value in `/var/www/html/videos/configuration.php` of the Encoder volume if you
@@ -212,7 +224,9 @@ encoder runs one job at a time. Out-of-memory kills show as container restarts
 3. Delete `vendor-src/<repo>` (so `fetch-sources.sh` re-clones) and run `bash deployment/scripts/build-images.sh`.
 4. `bash deployment/scripts/run-tests.sh --testsuite unit` - `AvideoContractTest` fails when a hook MagicBusiness relies on changed.
 5. `docker compose up -d`: the Streamer entrypoint runs `install/updatedb.php`; the Encoder applies its own DB updates (`update/` scripts) when opened as admin (**UNVERIFIED** for automatic application on container start - check the Encoder admin page after upgrading).
-6. Run `tests/acceptance/run-all.sh`.
+6. `bash deployment/scripts/apply-branding.sh check`: an upgrade can reset a plugin option or the stock favicon; if it reports a difference run
+   `bash deployment/scripts/apply-branding.sh` and open the home page, a watch page and a portal page (section 11).
+7. Run `tests/acceptance/run-all.sh`.
 
 Rollback: `docker compose down`, restore the backup (section 7) and the previous image tags.
 
@@ -253,3 +267,23 @@ Operational notes for the member and business core. The reasoning is in `docs/ar
    recommendations in `docs/architecture/AVIDEO-INTEGRATION.md` 9.5, removal of the Phase 0/1 test accounts, rotation of the generated secrets.
 7. **Acceptance runs write to the live development database** (users `mhp1...`, videos, orders and ledger entries; the ledger is append-only):
    run `tests/acceptance/80-phase1-workflow.sh` on a development stack only.
+
+## 11. Frontend branding (the MagicHand look)
+
+Full description: `docs/frontend/THEME.md`. Operational summary:
+
+1. **Apply** (fresh stack: after the installer has run and MagicBusiness is enabled; an upgrade; a change under `plugin/MagicBusiness/assets/brand/`):
+   `bash deployment/scripts/apply-branding.sh`. It is idempotent (a second run reports `0 change(s)`); `bash deployment/scripts/apply-branding.sh check`
+   writes nothing and exits 1 when the stack differs from the plan. It writes the same rows and files AVideo's admin screens write
+   (`configurations` row, `videos/userPhoto/logo.png`, `videos/favicon.png`/`.ico`, a few Gallery / CustomizeAdvanced / MobileManager options) and then
+   flushes AVideo's caches. Values the owner may edit later (site description, meta keywords, twitter handle) are written only while they are empty or still
+   AVideo's stock text.
+2. **Stylesheet and footer** need no step: `MagicBusiness::getHeadCode()` / `getFooterCode()` serve them (`plugin/MagicBusiness/assets/css/theme.css`).
+   The plugin is bind-mounted, so an edit is live at once. Kill switch (stock AVideo look again, nothing else changes): admin, Plugins, MagicBusiness,
+   option "MagicHand look" off, or `docker compose exec -u www-data streamer php plugin/MagicBusiness/install/branding.php theme-off` (`theme-on` reverses it).
+3. **Backups** already contain everything: the settings are rows of the `avideo` database and the logo/favicon files live in the `streamer_videos` volume
+   (`videos/userPhoto/`, `videos/favicon.*`). After a restore into an empty stack run the script once to be sure (it only reports `unchanged` when nothing is missing).
+4. **Regenerating the PNG/ICO brand files** (only when `docs/brand/*.svg` change): `bash deployment/scripts/build-brand-assets.sh`
+   (renders them in the official Playwright container; nothing is installed on the host).
+5. **Screenshots**: `bash tests/visual/run-capture.sh before|after` (official Playwright image, development CA trusted inside the container only).
+   The first run pulls the image (about 2 GB); the container is removed after each run.

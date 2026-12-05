@@ -92,6 +92,16 @@ abstract class PluginAbstract
         return '';
     }
 
+    public function getHeadCode()
+    {
+        return '';
+    }
+
+    public function getFooterCode()
+    {
+        return '';
+    }
+
     public function userCanWatchVideo($users_id, $videos_id)
     {
         return 0;
