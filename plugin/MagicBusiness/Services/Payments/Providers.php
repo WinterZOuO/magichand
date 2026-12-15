@@ -2,6 +2,7 @@
 
 namespace MagicBusiness\Services\Payments;
 
+use MagicBusiness\Services\Environment;
 use MagicBusiness\Services\ServiceException;
 
 /** The set of payment providers known to this installation. */
@@ -20,12 +21,13 @@ final class Providers
 
     /**
      * Production wiring from environment values only (never from the database or the plugin configuration).
+     * The simulator is built with MH_ENV as well: its flag alone never switches it on (Services/Environment.php).
      * @param callable(string):?string $env
      */
     public static function fromEnv(callable $env): self
     {
         return new self([
-            new SimulatorProvider($env('MH_DEV_PAYMENT_SIMULATOR') === '1', (string) $env('MH_PAYSIM_SECRET')),
+            new SimulatorProvider($env('MH_DEV_PAYMENT_SIMULATOR') === '1', (string) $env('MH_PAYSIM_SECRET'), $env(Environment::VARIABLE)),
             new StripeProvider((string) $env('MH_STRIPE_SECRET_KEY'), (string) $env('MH_STRIPE_WEBHOOK_SECRET')),
             new PayPalProvider(),
         ]);

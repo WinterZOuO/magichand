@@ -14,7 +14,7 @@
 # once, a membership includes a video, a referral link works through registration, a suspended tutor is read-only.
 #
 # Everything goes through the real endpoints: AVideo's login, the portals (JSON mode, format=json), the webhook endpoint and
-# the direct media URL. The payment "provider" is the development simulator (MH_DEV_PAYMENT_SIMULATOR=1): its events are signed
+# the direct media URL. The payment "provider" is the development simulator (MH_ENV=development and MH_DEV_PAYMENT_SIMULATOR=1): its events are signed
 # INSIDE the Streamer container, so the HMAC secret never leaves it. No payment account is used or needed.
 # Accounts are registered through AVideo's official signUp API (the public form has a CAPTCHA that this suite never touches).
 # Own rows are prefixed "mhp1" and stay in the database (the ledger is append-only); other data is not edited.
@@ -23,7 +23,7 @@
 source "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
 
 ADMIN="$JARS/admin.jar"; TUTOR="$JARS/p1_tutor.jar"; MEMBER="$JARS/p1_member.jar"; OTHER="$JARS/p1_other.jar"
-APPLICANT="$JARS/p1_applicant.jar"; REFERRED="$JARS/p1_referred.jar"; GOLD="$JARS/p1_gold.jar"; ANON="$JARS/p1_anon.jar"; TUTOR_ENC="$JARS/p1_tutor_enc.jar"
+APPLICANT="$JARS/p1_applicant.jar"; REFERRED="$JARS/p1_referred.jar"; ANON="$JARS/p1_anon.jar"; TUTOR_ENC="$JARS/p1_tutor_enc.jar"
 RUN="$(date -u +%d%H%M%S)"
 P="mhp1$RUN"
 MAILDOMAIN="${MH_TEST_MEMBER_EMAIL#*@}"
@@ -87,10 +87,11 @@ register() {
 uid_of() { db "SELECT id FROM users WHERE user='$1'"; }
 
 # sign_delivery <type> <order_no> <amount_minor> <currency> <txn_id> <event_id>   -> sets WH_BODY and WH_SIG
-# The simulator's own signer, run inside the Streamer container (it reads MH_PAYSIM_SECRET from its environment).
+# The simulator's own signer, run inside the Streamer container (it reads MH_PAYSIM_SECRET and the marker MH_ENV from its environment;
+# without MH_ENV=development the simulator refuses to sign: review fix A1).
 sign_delivery() {
   local out
-  out="$(docker compose exec -T streamer php -r 'require "/var/www/html/AVideo/plugin/MagicBusiness/Services/bootstrap.php"; $p = new MagicBusiness\Services\Payments\SimulatorProvider(true, (string) getenv("MH_PAYSIM_SECRET")); echo json_encode($p->signedDelivery($argv[1], $argv[2], (int) $argv[3], $argv[4], $argv[5], $argv[6], time()));' "$@" | tr -d '\r')"
+  out="$(docker compose exec -T streamer php -r 'require "/var/www/html/AVideo/plugin/MagicBusiness/Services/bootstrap.php"; $p = new MagicBusiness\Services\Payments\SimulatorProvider(true, (string) getenv("MH_PAYSIM_SECRET"), getenv("MH_ENV") ?: null); echo json_encode($p->signedDelivery($argv[1], $argv[2], (int) $argv[3], $argv[4], $argv[5], $argv[6], time()));' "$@" | tr -d '\r')"
   WH_BODY="$(jget "$out" body)"; WH_SIG="$(jget "$out" headers.x-mh-signature)"
 }
 # deliver <signature header value or "none"> -> POSTs WH_BODY to the webhook endpoint; sets CODE and JSON
@@ -122,6 +123,7 @@ expect "the MagicBusiness plugin is active" "active" "$(db "SELECT status FROM p
 MIG="$(sx php plugin/MagicBusiness/install/migrate.php up 2>&1 | tail -1)"; say "  migrations: $MIG"
 expect "all Phase 1 migrations are applied" "ok" "$MIG"
 expect "migration 0006 is recorded" "0006" "$(sx php plugin/MagicBusiness/install/migrate.php status 2>&1 | grep -E 'applied +0006' || true)"
+expect "environment marker is development in the Streamer (the simulator is refused otherwise)" "development" "$(sx printenv MH_ENV || true)"
 expect "payment simulator flag is on in the Streamer (development only)" "1" "$(sx printenv MH_DEV_PAYMENT_SIMULATOR || true)"
 expect "the simulator secret is configured (value not shown)" "set" "$([ -n "$(sx printenv MH_PAYSIM_SECRET || true)" ] && echo set || echo missing)"
 [ "$(login "$ADMIN" admin "$SYSTEM_ADMIN_PASSWORD")" = true ] && ok "administrator signed in" || { bad "administrator login failed"; summary; exit 1; }
@@ -203,7 +205,7 @@ pget "$MEMBER" member dashboard; want "member portal opens" 200; same "no member
 pget "$MEMBER" tutor dashboard; want "the member is refused by the tutor portal" 403 forbidden
 pget "$MEMBER" admin dashboard; want "the member is refused by the admin portal" 403 forbidden
 # (AVideo limits sign-ups to 10 per 10 minutes per address, so the second buyer is the long-lived Phase 0 test member.)
-[ "$(signin "$OTHER" "$MH_TEST_MEMBER_USER" "$MH_TEST_MEMBER_PASS")" = true ] && ok "second member (the Phase 0 test member) signed in" || bad "second member login failed"; OTHER_ID="$(login_info "$OTHER" id)"
+[ "$(signin "$OTHER" "$MH_TEST_MEMBER_USER" "$MH_TEST_MEMBER_PASS")" = true ] && ok "second member (the Phase 0 test member) signed in" || bad "second member login failed"
 pget "$MEMBER" member catalog; expect "the published video is in the catalogue" "$TITLE" "$(jrows "$JSON" videos video)"
 
 step "5b. Before payment nobody but the owner and administrators can fetch the file"

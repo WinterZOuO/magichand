@@ -94,7 +94,7 @@ failures, both defects of the test scripts, which were fixed and re-run). Two it
 | Video system (ownership, upload, encoding, storage) | **PASS** | reconnaissance section 3 |
 | Existing commercial plugins (present or absent, free or paid, source readable) | **PASS** | reconnaissance section 6; the paid ones are absent from the tree, nothing was bought, their behaviour is **UNVERIFIED** (U1) |
 | Playback-permission hook and whether it covers direct HLS/MP4 URLs | **PASS** (code and experiment) | reconnaissance section 5; experiments `50`, `51`; summary in section 9.4 below |
-| Integration document with the twelve required topics | **PASS** | `docs/PHASE-0-AVIDEO-INTEGRATION.md` maps each topic to a section; every finding cites file, class or method |
+| Integration document with the twelve required topics | **PASS** | `docs/PHASE-0-AVIDEO-INTEGRATION.md` maps each topic to a section; every finding cites file, class or method *(Note 2026-12-15: that pointer file was removed in the review fixes; the same map is section 0 of `docs/architecture/AVIDEO-INTEGRATION.md`)* |
 
 ### 3.3 Plugin skeleton (0.4)
 
@@ -106,7 +106,7 @@ failures, both defects of the test scripts, which were fixed and re-run). Two it
 | Creates and upgrades its own tables, avoids core tables | **PASS** | migrator + `updateScript()`; only `mh_*` tables are added (`30` steps 2 and 5) |
 | Basic administrative page | **PASS** | `plugin/MagicBusiness/index.php`: anonymous 302, member 403, administrator 200 (`30` step 3) |
 | Logs errors without exposing sensitive information | **PASS** | `Services/Redactor.php`; `30` step 6 and `RedactorTest` |
-| Suggested structure | **PASS** | `MagicBusiness.php version.json index.php pluginMenu.html Objects/ Controllers/ Services/ Models/ API/ install/ view/{admin,tutor,member}/ assets/{css,js}/ tests/`; a `README.md` in each layer folder says what belongs there |
+| Suggested structure | **PASS** | `MagicBusiness.php version.json index.php pluginMenu.html Objects/ Controllers/ Services/ Models/ API/ install/ view/{admin,tutor,member}/ assets/{css,js}/ tests/`; a `README.md` in each layer folder says what belongs there. *(Note 2026-12-15: the two empty placeholders `assets/css/magicbusiness.css` and `assets/js/magicbusiness.js` were removed in the review fixes, nothing referenced them; `assets/js/` is gone, the stylesheet is `assets/css/theme.css`.)* |
 | One documented test command | **PASS** | `bash deployment/scripts/run-tests.sh` -> `OK (76 tests, 254 assertions)` |
 
 ### 3.4 Deliverables (0.5 and the section 6 layout)
@@ -114,7 +114,7 @@ failures, both defects of the test scripts, which were fixed and re-run). Two it
 | Deliverable | Status |
 |---|---|
 | `docker-compose.yml`, `.env.example`, `plugin/MagicBusiness/` | present |
-| `docs/PHASE-0-AVIDEO-INTEGRATION.md`, `PHASE-0-DEPLOYMENT.md`, `PHASE-0-ARCHITECTURE.md`, `PHASE-0-ACCEPTANCE-REPORT.md` | present (short pointers to the canonical documents below) |
+| `docs/PHASE-0-AVIDEO-INTEGRATION.md`, `PHASE-0-DEPLOYMENT.md`, `PHASE-0-ARCHITECTURE.md`, `PHASE-0-ACCEPTANCE-REPORT.md` | present (short pointers to the canonical documents below) *(Note 2026-12-15: the four pointer files were removed in the review fixes; the topic map moved to `docs/architecture/AVIDEO-INTEGRATION.md` section 0, the quick start is in `README.md`)* |
 | `docs/architecture/{SYSTEM-ARCHITECTURE,AVIDEO-INTEGRATION,SECURITY-DESIGN}.md` | present |
 | `docs/phase-0/{DEPLOYMENT,CODEBASE-RECONNAISSANCE,ACCEPTANCE-REPORT}.md` | present |
 | `docs/database/DATABASE-SCHEMA.md`, root `README.md`, `tests/`, `deployment/` | present |
@@ -468,7 +468,7 @@ or consequences of a paid plugin that is not installed. None is worked around in
 | K4 | `.ts` segments, `audio_tracks/*/audio.m3u8` and thumbnails are plain static files; the hook never sees them | `50` ("HLS surface under deny") | accept the "unguessable directory" model or add signed short-lived URLs (design decision) |
 | K5 | Verdict caches: 600 s per PHP session (`userCanWatchVideo`), 60 s file cache for anonymous browser-like visitors (`canWatchVideoNOTLOGGED<id>`, `objects/user.php:1049-1056`); clients that `isBot()` classes as crawlers (empty or curl-like User-Agent) read that file for up to 3 days (`objects/Object.php:714`, code reading) | `51` sections A and D; A/B observation: with curl's default User-Agent (run A) the old playlist was still served after 90 s, with a browser User-Agent (run B) the denial appeared after 50 s | refunds/chargebacks must be enforced on the uncached file hook; purge the session cache on revocation |
 | K6 | The core refusal in `view/hls.php` is **HTTP 200** with a text body (`HLS.php Can not see video ...`), not 403; `view/hls.php:105` trusts client-controlled `User-Agent` values and a `CDN-Host` header; `?download=1` skips the hook (harmless only while `configurations.allow_download=0`) | `51` sections A and E | rely on the hook's real 403; keep site downloads off; refuse these patterns at the web server |
-| K7 | The `Server:` header shows `Apache/2.4.66 (Ubuntu)`: our `ServerTokens Prod` is overridden by Ubuntu's later-loaded `security.conf` | `10` exposure checks | cosmetic; rename the override file at the next image rebuild |
+| K7 | The `Server:` header shows `Apache/2.4.66 (Ubuntu)`: our `ServerTokens Prod` is overridden by Ubuntu's later-loaded `security.conf` | `10` exposure checks | cosmetic; rename the override file at the next image rebuild *(Closed 2026-12-15, review fix A2: `ServerTokens Prod` now stands in the rendered virtual host file; `SECURITY-DESIGN.md` S13)* |
 | K8 | `GET /Encoder/API/submit_video.php` without input dies with a PHP fatal error (HTTP 500) | found while writing `10` | do not use it as a health check (the suite posts to `/Encoder/objects/login.json.php` instead) |
 | K9 | AVideo's API accepts `user` and `pass` in the query string and Apache logs the full request line | code and log format | MagicBusiness endpoints are POST + session only; never put credentials in URLs |
 
@@ -512,7 +512,7 @@ exercised and kept**; nothing was rebuilt from scratch.
 | `docker-compose.yml`, `.env.example`, `deployment/**` (images, entrypoints, Apache and DB configuration), `plugin/MagicBusiness/**`, plugin PHPUnit tests, `tests/phpunit.xml.dist` | **verified, not modified** (file modification times pre-date all acceptance work; exercised end to end by `10` to `70` and by PHPUnit) |
 | `deployment/scripts/verify-backup.sh` | **added**: non-destructive restore drill into a scratch MariaDB container |
 | `tests/acceptance/` (`lib.sh`, `probe-lib.sh`, `run-all.sh`, scripts `10` to `70`), `tests/README.md` | **added**: the black-box evidence suite (an early ad-hoc experiment log of the earlier agent is superseded by `50`/`51` and was removed from the results folder) |
-| `docs/phase-0/CODEBASE-RECONNAISSANCE.md`, `docs/architecture/{AVIDEO-INTEGRATION,SECURITY-DESIGN}.md`, `docs/database/DATABASE-SCHEMA.md`, the four `docs/PHASE-0-*.md` pointers, root `README.md`, this report | **added** |
+| `docs/phase-0/CODEBASE-RECONNAISSANCE.md`, `docs/architecture/{AVIDEO-INTEGRATION,SECURITY-DESIGN}.md`, `docs/database/DATABASE-SCHEMA.md`, the four `docs/PHASE-0-*.md` pointers (removed on 2026-12-15 in the review fixes, see `docs/review-fixes/A-B-REPORT.md`), root `README.md`, this report | **added** |
 | `docs/architecture/SYSTEM-ARCHITECTURE.md`, `docs/phase-0/DEPLOYMENT.md` | **edited**: measured versions, Encoder `pcntl` layer, deviations table, platform limitations, restore-drill wording, test commands |
 
 Statements in the earlier material that turned out to be wrong, and what replaced them:

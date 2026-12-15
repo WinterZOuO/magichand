@@ -2,12 +2,14 @@
 
 namespace MagicBusiness\Controllers\Portal;
 
+use MagicBusiness\Services\Logger;
 use MagicBusiness\Services\Money;
 
 /**
  * The only place that turns a portal view model into HTML. Every value that reaches the page goes through e()
  * (htmlspecialchars, quotes included); URLs are assembled here from page names (safe identifiers) and url-encoded
  * parameters, never from free text. Cells are plain scalars or one of: money, link, badge, button (see Portal helpers).
+ * A block of a type this renderer does not know renders nothing and is logged (Logger, warning), see block().
  */
 final class Html
 {
@@ -25,8 +27,10 @@ final class Html
     /**
      * Install the translator for the fixed interface text (titles, tab and column labels, buttons, help).
      * Runner passes AVideo's __($s, true) so a locale file can translate the portals; unit tests leave it unset.
-     * Values that come from data (names, amounts, statuses in cells, select options) never go through it, and
-     * whatever it returns is escaped like any other string.
+     * Values that come from data (names, amounts, plain cells, select options) never go through it. Badge text is the
+     * exception on purpose: a badge shows a fixed status word (PAID, FAILED, OK ...) that is interface text, so it is
+     * translated like a button label. Whatever the translator returns is escaped like any other string. The JSON
+     * representation of a page (plain()) is never translated: it is for machines.
      *
      * @param (callable(string):string)|null $translator
      */
@@ -126,7 +130,21 @@ final class Html
                 return '<nav class="mh-pager" aria-label="' . self::e(self::t('Pages')) . '">' . ($p > 1 ? $link($p - 1, 'Previous') : '')
                     . '<span>' . self::e(self::t('Page')) . ' ' . $p . '</span>' . (!empty($b['hasNext']) ? $link($p + 1, 'Next') : '') . '</nav>';
         }
+        // A block type this renderer does not know is a bug in a view model (a typo, a block added to a portal but not here).
+        // Nothing of it is rendered, in production least of all (no half page, no raw data), but it must not vanish silently
+        // either: one warning per occurrence names the portal, the page and the type. Cell values are never logged.
+        Logger::warning('portal renderer: unknown block type, nothing rendered', [
+            'type' => self::loggable($b['type'] ?? null),
+            'page' => self::loggable($v['page'] ?? null),
+            'portal' => self::loggable($v['portal'] ?? null),
+        ]);
         return '';
+    }
+
+    /** A short, safe description of a value for a log line: scalars (cut to 60 characters) as text, anything else as its type name. @param mixed $value */
+    private static function loggable($value): string
+    {
+        return is_scalar($value) ? substr((string) $value, 0, 60) : gettype($value);
     }
 
     /** @param array<string,mixed> $b @param array<string,mixed> $v */
@@ -241,7 +259,7 @@ final class Html
             return '<a href="' . self::e(self::url((string) $v['base'], (string) ($l['portal'] ?? $v['portal']), (string) $l['page'], $l['params'] ?? [])) . '">' . self::e($cell['text']) . '</a>';
         }
         if (isset($cell['badge'])) {
-            return '<span class="label label-' . self::e($cell['level'] ?? 'default') . ' mh-badge">' . self::e($cell['badge']) . '</span>';
+            return '<span class="label label-' . self::e($cell['level'] ?? 'default') . ' mh-badge">' . self::e(self::t($cell['badge'])) . '</span>';
         }
         if (isset($cell['button'])) {
             return '<form method="post" class="mh-inline-form" action="' . self::e(self::url((string) $v['base'], (string) $v['portal'])) . '">'

@@ -189,7 +189,7 @@ The watch page is a still frame of the player (paused at 2 s) so the control bar
 | 07 | Member orders (a list page) | plain table | table card with soft header and status badges |
 | 08 | Tutor dashboard | plain table | balance and summary as tiles |
 | 09 | Tutor videos (a list page) | plain table | notice, table card, badges |
-| 10 | Administrator dashboard | plain table | 14-tab navigation, three tile groups, maintenance card |
+| 10 | Administrator dashboard | plain table | tab navigation to every admin page (the list of tabs is pinned by `AdminPortalPagesTest`, so this table names no number), three tile groups, maintenance card |
 | 11 | Administrator members (a list page) | plain table | filter card, table card with badges |
 
 ### 9.3 Not verified (UNVERIFIED) or known to differ

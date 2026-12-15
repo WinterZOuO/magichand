@@ -156,7 +156,7 @@ hard `mem_limit` on every container so a runaway process cannot take the VM down
 | Encoder format 29 (`inputHLS`) crashes on v8.7.0; format 30 "Dynamic HLS" works | use `inputAutoHLS=true` if HLS is ever needed | same |
 | Static media has no per-request ACL; the file hook can be skipped with `?ignoreXsendfilePreVideoPlay=1` | closed in Phase 1 by web-server rules K3 to K6 and the Entitlement Service | `AVIDEO-INTEGRATION.md` sections 5 and 9 |
 | Entitlement verdicts are cached (600 s per session, 60 s anonymous) | revocation latency on the page/API path | same |
-| `Server:` header shows the OS | cosmetic (`SECURITY-DESIGN.md` S13) | |
+| `Server:` header showed the OS | closed 2026-12-15 (review fix A2): the header is `Apache` | `SECURITY-DESIGN.md` S13 and section 7.4 |
 
 ## 9. Phase 1 additions (member and business core)
 
@@ -189,8 +189,9 @@ Deployment changes made for Phase 1 (all in our own configuration; no core or th
   that PHP sends with `max-age=1, private, must-revalidate`. The template is bind-mounted and rendered when the Streamer starts.
   **Operational note:** the Encoder container shares the Streamer's network namespace, so after `docker compose restart streamer`
   the Encoder must be restarted too (`docker compose restart encoder`); otherwise `/Encoder/` answers 503.
-* `.env`/`docker-compose.yml`: `MH_DEV_PAYMENT_SIMULATOR` and `MH_PAYSIM_SECRET` (development payment simulator), `MH_STRIPE_*`
-  (empty in development), `MH_DEV_PLAYBACK_PROBE`, `MH_INTERNAL_ADDRESSES`. The development flags are 0 in `.env.example`.
+* `.env`/`docker-compose.yml`: `MH_ENV` (`development` | `production`; unset = production), `MH_DEV_PAYMENT_SIMULATOR` and `MH_PAYSIM_SECRET`
+  (development payment simulator), `MH_STRIPE_*` (empty in development), `MH_DEV_PLAYBACK_PROBE`, `MH_INTERNAL_ADDRESSES`. The simulator and the
+  probe run only with `MH_ENV=development` AND their own flag (`Services/Environment.php`); `.env.example` has `MH_ENV=production` and both flags 0.
 * The database account of the plugin needs the `TRIGGER` privilege (append-only triggers).
 
 Background processing: `MagicBusiness::executeEveryMinute()` runs through AVideo's Scheduler (the container's cron every minute)

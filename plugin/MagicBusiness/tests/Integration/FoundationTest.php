@@ -33,8 +33,9 @@ final class FoundationTest extends Phase1TestCase
 
     public function testAuditLogRedactsSecretsAndPayoutInstructions(): void
     {
+        $fakeKey = 'sk_' . 'live_' . 'abcdefghijklmnop';   // key-shaped but fake, assembled at runtime so no key-like literal is in the source (review fix A11)
         $this->c->audit()->record(new Actor(3, Actor::ADMIN, '10.0.0.1'), 'PAYOUT_COMPLETED', 'payout', 7, [
-            'payment_reference' => 'BANK-REF-1', 'password' => 'hunter2', 'payout_instructions' => 'IBAN DE89 3704 0044 0532 0130 00', 'api_key' => 'sk_live_abcdefghijklmnop',
+            'payment_reference' => 'BANK-REF-1', 'password' => 'hunter2', 'payout_instructions' => 'IBAN DE89 3704 0044 0532 0130 00', 'api_key' => $fakeKey,
         ]);
         $r = $this->db->query('SELECT * FROM mh_audit_logs')->fetch_assoc();
         $this->assertSame('3', $r['actor_users_id']);
@@ -43,7 +44,7 @@ final class FoundationTest extends Phase1TestCase
         $this->assertSame('payout', $r['entity_type']);
         $this->assertSame('7', $r['entity_id']);
         $this->assertStringContainsString('BANK-REF-1', $r['details']);
-        foreach (['hunter2', 'IBAN', 'sk_live_abcdefghijklmnop'] as $secret) {
+        foreach (['hunter2', 'IBAN', $fakeKey] as $secret) {
             $this->assertStringNotContainsString($secret, $r['details']);
         }
         $this->assertCount(1, $this->c->audit()->search('PAYOUT_COMPLETED', 'payout', '7'));

@@ -16,6 +16,15 @@
     ProxyPassReverse "/Encoder/" "http://127.0.0.1:__ENCODER_INTERNAL_PORT__/"
 </IfModule>
 
+# The Encoder container runs its own Apache, which names its version and operating system in its Server header, and a reverse proxy
+# forwards the header of the backend. Do not forward it (review fix A2): the public Server header is the one of THIS Apache ("Apache").
+<IfModule mod_headers.c>
+    <Location "/Encoder/">
+        Header always unset Server
+        Header unset Server
+    </Location>
+</IfModule>
+
 # MagicHand portals and endpoints (Phase 1): never stored by a browser or a cache.
 # AVideo's own .htaccess runs `Header set Cache-Control "max-age=1, private, must-revalidate"` on every
 # .php response (whatever its status), which silently replaces the "Cache-Control: no-store" that the
@@ -25,6 +34,35 @@
     <LocationMatch "^/plugin/MagicBusiness/(view|Controllers)/">
         Header set Cache-Control "no-store"
     </LocationMatch>
+</IfModule>
+
+# ==============================================================================================
+# Security response headers (review fix A2; review issue 4 M1). Our own web-server configuration: no AVideo file is touched
+# (AVideo sets none of these globally; only single endpoints set one of them for themselves).
+#
+#   X-Content-Type-Options: nosniff    A browser must not guess the type of a script or style sheet. AVideo's dynamic JS and CSS
+#                                      endpoints send correct Content-Types (script 10 fetches every script and style sheet of the home
+#                                      page and checks it).
+#   X-Frame-Options: SAMEORIGIN        This site, and the Encoder under /Encoder/ (same origin), may frame itself; other sites may not.
+#                                      Trade-off: the "embed" code of AVideo (an iframe of /videoEmbeded/...) no longer works on OTHER sites.
+#                                      To allow embedding, remove the header for that location (docs/phase-0/DEPLOYMENT.md, section 6, item 8).
+#   Referrer-Policy                    Other sites receive the origin only, never the path or query of a page.
+#   Content-Security-Policy-Report-Only
+#                                      frame-ancestors 'self'; base-uri 'self'; object-src 'none'. REPORT ONLY for now: nothing is blocked,
+#                                      violations show in the browser console. It becomes enforcing (header name without "-Report-Only")
+#                                      after a browse through the site, the portals and the Encoder shows no violation (see
+#                                      docs/architecture/SECURITY-DESIGN.md). A script policy (script-src) is NOT attempted: AVideo relies on
+#                                      inline scripts. Framing is protected by X-Frame-Options meanwhile. Seen in the Chromium of the Playwright
+#                                      1.65.2 image (2026-12-15): it logs the report-only frame-ancestors violation and "no further action has
+#                                      been taken"; a page of another origin cannot frame the site (X-Frame-Options), the site frames itself.
+# "always": the headers are also sent on errors, redirects and the 403 answers of the media rules below.
+# HSTS is in the HTTPS virtual host (vhost.conf.tmpl): the internal plain-HTTP host must not send it.
+# ==============================================================================================
+<IfModule mod_headers.c>
+    Header always set X-Content-Type-Options "nosniff"
+    Header always set X-Frame-Options "SAMEORIGIN"
+    Header always set Referrer-Policy "strict-origin-when-cross-origin"
+    Header always set Content-Security-Policy-Report-Only "frame-ancestors 'self'; base-uri 'self'; object-src 'none'"
 </IfModule>
 
 # HLS segments: Ubuntu's mime.types maps ".ts" to the Qt Linguist type (text/vnd.trolltech.linguist),

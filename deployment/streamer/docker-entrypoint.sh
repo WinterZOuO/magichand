@@ -72,7 +72,7 @@ apachectl configtest
 # ---- 3. Wait for the database -----------------------------------------------------------
 log "waiting for database ${DB_MYSQL_HOST}:${DB_MYSQL_PORT}"
 ok=0
-for i in $(seq 1 60); do
+for _ in $(seq 1 60); do
   if php -r 'mysqli_report(MYSQLI_REPORT_OFF); $m=@new mysqli(getenv("DB_MYSQL_HOST"),getenv("DB_MYSQL_USER"),(string)getenv("DB_MYSQL_PASSWORD"),getenv("DB_MYSQL_NAME"),(int)getenv("DB_MYSQL_PORT")); exit($m->connect_errno ? 1 : 0);'; then ok=1; break; fi
   sleep 2
 done

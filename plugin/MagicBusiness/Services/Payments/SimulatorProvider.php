@@ -2,28 +2,36 @@
 
 namespace MagicBusiness\Services\Payments;
 
+use MagicBusiness\Services\Environment;
 use MagicBusiness\Services\Money;
 use MagicBusiness\Services\ServiceException;
 
 /**
  * DEVELOPMENT payment provider. It stands in for Stripe/PayPal so the whole purchase flow can be exercised without any
  * payment account: it "pays" by delivering a SIGNED webhook (HMAC-SHA256 with MH_PAYSIM_SECRET, same scheme as Stripe)
- * to the same settlement code a real provider would reach. It refuses to do anything unless it is explicitly enabled
- * (MH_DEV_PAYMENT_SIMULATOR=1) and a secret of at least 16 characters is configured.
+ * to the same settlement code a real provider would reach. It refuses to do anything unless ALL of these hold: its flag
+ * (MH_DEV_PAYMENT_SIMULATOR=1), the environment marker MH_ENV=development, and a secret of at least 16 characters.
+ * The marker is what keeps it out of production: a production host (MH_ENV unset or "production") never runs it, even
+ * with the flag copied over from a development .env (see Services/Environment.php).
  */
 final class SimulatorProvider implements PaymentProvider
 {
     public const NAME = 'simulator';
     public const SIGNATURE_HEADER = 'x-mh-signature';
+    private const FEATURE = 'payment simulator';
 
     /** @var bool */
     private $enabled;
     /** @var string */
     private $secret;
 
-    public function __construct(bool $enabled, string $secret)
+    /**
+     * @param bool        $enabled     the flag MH_DEV_PAYMENT_SIMULATOR === '1'
+     * @param string|null $environment raw MH_ENV; null (not passed, not set) = production = the simulator stays off
+     */
+    public function __construct(bool $enabled, string $secret, ?string $environment = null)
     {
-        $this->enabled = $enabled;
+        $this->enabled = Environment::allowsDevFeature(self::FEATURE, $enabled, $environment);
         $this->secret = $secret;
     }
 

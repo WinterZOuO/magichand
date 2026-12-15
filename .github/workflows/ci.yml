@@ -1,0 +1,342 @@
+# Continuous integration for MagicHand: every push to main and every pull request that targets main.
+#
+# WHAT RUNS HERE
+#   php          PHP syntax check of every tracked PHP file on PHP 8.5 (the version of the AVideo image), then the MagicBusiness UNIT suite
+#                (no database, no AVideo runtime). The AVideo contract tests need the AVideo source, so the job fetches the PINNED commit
+#                from deployment/versions.env (sparse, shallow, verified) and reads it as text; nothing from it is executed.
+#   integration  the DATABASE suite of the plugin against a throw-away MariaDB container (image from deployment/versions.env, initialised
+#                with the same deployment/db/initdb script as the real stack, random passwords created at run time).
+#   shell        bash -n and ShellCheck over every tracked *.sh file.
+#   config       static checks of the safe-by-default configuration (MH_ENV), the secret generator, the compose file, and that every
+#                action used by the workflows is pinned to a full commit SHA.
+#
+# WHAT DOES NOT RUN HERE (stays a local step before a release)
+#   The Docker stack and the acceptance suite (tests/acceptance/*.sh: they need the built AVideo and Encoder images, FFmpeg, about 3 GiB of
+#   RAM and 20+ minutes) and the screenshot tests (tests/visual). Local commands: bash deployment/scripts/run-tests.sh and
+#   bash tests/acceptance/run-all.sh. A green CI run therefore means "the plugin code, its tests, the scripts' syntax and the shipped
+#   defaults are fine", NOT "the deployed stack works".
+#
+# SECURITY
+#   No repository secrets are used (none are needed). The token is read-only (contents: read) and the workflow never uses
+#   pull_request_target, so a pull request from a fork gets no more rights than an anonymous visitor. Third-party actions are pinned to
+#   a full commit SHA with the release name in a comment (Dependabot keeps both current); the "config" job fails if that is violated.
+#   Database passwords exist only for the lifetime of the run (generated with openssl, masked in the log).
+
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  # a newer push to a pull request replaces the older run; runs on main are never cancelled
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+defaults:
+  run:
+    # bash with -eo pipefail (the default shell on the runner does not set pipefail)
+    shell: bash
+
+jobs:
+  php:
+    name: PHP 8.5 - syntax check and unit tests
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Read the pinned AVideo release from deployment/versions.env
+        id: pin
+        run: |
+          . deployment/versions.env
+          repo="${AVIDEO_REPO#https://github.com/}"
+          repo="${repo%.git}"
+          [[ "$repo" =~ ^[A-Za-z0-9._-]+/[A-Za-z0-9._-]+$ ]] || { echo "::error::AVIDEO_REPO in deployment/versions.env is not a github.com repository URL"; exit 1; }
+          [[ "$AVIDEO_COMMIT" =~ ^[0-9a-f]{40}$ ]] || { echo "::error::AVIDEO_COMMIT in deployment/versions.env is not a full commit hash"; exit 1; }
+          echo "repository=$repo" >> "$GITHUB_OUTPUT"
+          echo "commit=$AVIDEO_COMMIT" >> "$GITHUB_OUTPUT"
+          echo "Pinned AVideo: $repo $AVIDEO_REF ($AVIDEO_COMMIT)"
+
+      - name: Set up PHP 8.5
+        uses: shivammathur/setup-php@eb7c497e18156a6bbabfef1d3a82760b9eda3962 # 2.40.0
+        with:
+          php-version: '8.5'
+          extensions: ctype, dom, json, libxml, mbstring, tokenizer, xml, xmlwriter
+          ini-values: memory_limit=512M, error_reporting=E_ALL, display_errors=On
+          coverage: none
+          tools: composer:v2
+
+      - name: PHP syntax check (php -l on every tracked PHP file)
+        run: |
+          php --version
+          count=0
+          failed=0
+          while IFS= read -r -d '' file; do
+            count=$((count + 1))
+            if output="$(php -d display_errors=1 -d error_reporting=-1 -l "$file" 2>&1)"; then
+              # PHP 8.5 compile-time deprecations do not fail the lint; make them visible instead
+              if printf '%s' "$output" | grep -qE '^(PHP )?(Deprecated|Warning|Notice):'; then
+                echo "::warning file=$file::php -l reports a deprecation or warning"
+                printf '%s\n' "$output"
+              fi
+            else
+              echo "::error file=$file::php -l failed"
+              printf '%s\n' "$output"
+              failed=1
+            fi
+          done < <(git ls-files -z '*.php')
+          echo "checked $count PHP files"
+          [ "$count" -gt 0 ] || { echo "::error::no PHP files found"; exit 1; }
+          exit "$failed"
+
+      - name: Install PHPUnit from the locked set of the tests image
+        run: |
+          mkdir -p "$RUNNER_TEMP/phpunit"
+          cp deployment/tests/composer.json deployment/tests/composer.lock "$RUNNER_TEMP/phpunit/"
+          composer install --working-dir="$RUNNER_TEMP/phpunit" --no-interaction --no-progress --no-scripts --prefer-dist
+          php "$RUNNER_TEMP/phpunit/vendor/bin/phpunit" --version
+
+      # Fetched only after PHP and PHPUnit are installed, so nothing is installed or cached once a second repository is in the workspace.
+      # Only the directories the contract tests read (AvideoContractTest, BrandingTest, ThemeTest). Cone mode also brings the files that sit
+      # directly in the parent directories (plugin/AVideoPlugin.php, view/hls.php, .htaccess, ...). A new test that reads another directory
+      # would be SKIPPED (file not found), and the unit run below fails on skipped tests, so the list cannot rot silently.
+      - name: Fetch the pinned AVideo source (read as text by the contract tests, never executed)
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ${{ steps.pin.outputs.repository }}
+          ref: ${{ steps.pin.outputs.commit }}
+          path: vendor-src/AVideo
+          fetch-depth: 1
+          persist-credentials: false
+          sparse-checkout: |
+            objects
+            install
+            view/include
+            plugin/API
+            plugin/Scheduler
+            plugin/CustomizeAdvanced
+            plugin/Gallery
+            plugin/MobileManager
+            plugin/Layout
+
+      - name: Verify the AVideo checkout is exactly the pinned commit
+        env:
+          PINNED_COMMIT: ${{ steps.pin.outputs.commit }}
+        run: |
+          actual="$(git -C vendor-src/AVideo rev-parse HEAD)"
+          [ "$actual" = "$PINNED_COMMIT" ] || { echo "::error::vendor-src/AVideo is at $actual, expected $PINNED_COMMIT"; exit 1; }
+          echo "AVideo source verified at $actual"
+
+      # tests/phpunit.xml.dist names the paths of the tests container (/var/www/html/AVideo/plugin/MagicBusiness); here the plugin is in the workspace.
+      - name: Unit suite (no database; skipped tests fail the run)
+        env:
+          AVIDEO_ROOT: ${{ github.workspace }}/vendor-src/AVideo
+        run: |
+          sed "s#/var/www/html/AVideo/plugin/MagicBusiness#${GITHUB_WORKSPACE}/plugin/MagicBusiness#g" tests/phpunit.xml.dist > "$RUNNER_TEMP/phpunit.ci.xml"
+          if grep -q '/var/www/html' "$RUNNER_TEMP/phpunit.ci.xml"; then
+            echo "::error::tests/phpunit.xml.dist has a path the CI rewrite does not cover"
+            exit 1
+          fi
+          php "$RUNNER_TEMP/phpunit/vendor/bin/phpunit" -c "$RUNNER_TEMP/phpunit.ci.xml" --testsuite unit --fail-on-skipped --display-skipped
+
+  integration:
+    name: Database integration tests (MariaDB container)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up PHP 8.5
+        uses: shivammathur/setup-php@eb7c497e18156a6bbabfef1d3a82760b9eda3962 # 2.40.0
+        with:
+          php-version: '8.5'
+          extensions: ctype, dom, json, libxml, mbstring, mysqli, tokenizer, xml, xmlwriter
+          ini-values: memory_limit=512M, error_reporting=E_ALL, display_errors=On
+          coverage: none
+          tools: composer:v2
+
+      - name: Install PHPUnit from the locked set of the tests image
+        run: |
+          mkdir -p "$RUNNER_TEMP/phpunit"
+          cp deployment/tests/composer.json deployment/tests/composer.lock "$RUNNER_TEMP/phpunit/"
+          composer install --working-dir="$RUNNER_TEMP/phpunit" --no-interaction --no-progress --no-scripts --prefer-dist
+          php "$RUNNER_TEMP/phpunit/vendor/bin/phpunit" --version
+
+      # The same image, my.cnf and init script as docker-compose.yml. The init script creates the restricted test account (ALL on mh_test_%
+      # only). The scripts are stored without the executable bit, so the init directory is copied and made executable (as on the
+      # Docker Desktop development machine): the MariaDB entrypoint then RUNS the script instead of sourcing it into its own shell.
+      - name: Start a throw-away MariaDB with random passwords
+        run: |
+          . deployment/versions.env
+          rand() { openssl rand -hex 24; }
+          MARIADB_ROOT_PASSWORD="$(rand)"
+          MARIADB_PASSWORD="$(rand)"
+          MH_TEST_DB_PASSWORD="$(rand)"
+          for secret in "$MARIADB_ROOT_PASSWORD" "$MARIADB_PASSWORD" "$MH_TEST_DB_PASSWORD"; do echo "::add-mask::$secret"; done
+          export MARIADB_ROOT_PASSWORD MARIADB_PASSWORD MH_TEST_DB_PASSWORD
+          export MARIADB_DATABASE=avideo MARIADB_USER=avideo ENCODER_DB_NAME=avideo_encoder MH_TEST_DB_USER=mh_test
+
+          cp -r deployment/db/initdb "$RUNNER_TEMP/initdb"
+          chmod 755 "$RUNNER_TEMP"/initdb/*.sh
+
+          docker run -d --name mh-db \
+            -e MARIADB_ROOT_PASSWORD -e MARIADB_DATABASE -e MARIADB_USER -e MARIADB_PASSWORD \
+            -e ENCODER_DB_NAME -e MH_TEST_DB_USER -e MH_TEST_DB_PASSWORD \
+            -v "$PWD/deployment/db/my.cnf:/etc/mysql/conf.d/magichand.cnf:ro" \
+            -v "$RUNNER_TEMP/initdb:/docker-entrypoint-initdb.d:ro" \
+            -p 127.0.0.1::3306 \
+            "$MARIADB_IMAGE" > /dev/null
+
+          # ready = the restricted test account can log in over TCP (the first server of the image's init phase has no network)
+          ready=0
+          for _ in $(seq 1 60); do
+            if MYSQL_PWD="$MH_TEST_DB_PASSWORD" docker exec -e MYSQL_PWD mh-db mariadb -h127.0.0.1 -u"$MH_TEST_DB_USER" -e 'SELECT 1' > /dev/null 2>&1; then
+              ready=1
+              break
+            fi
+            sleep 2
+          done
+          [ "$ready" -eq 1 ] || { echo "::error::the MariaDB container did not become ready in 120 seconds"; docker logs mh-db 2>&1 | tail -n 60; exit 1; }
+
+          port="$(docker port mh-db 3306/tcp | head -n 1)"
+          port="${port##*:}"
+          {
+            echo "MH_TEST_DB_HOST=127.0.0.1"
+            echo "MH_TEST_DB_PORT=$port"
+            echo "MH_TEST_DB_USER=$MH_TEST_DB_USER"
+            echo "MH_TEST_DB_PASSWORD=$MH_TEST_DB_PASSWORD"
+          } >> "$GITHUB_ENV"
+          echo "MariaDB ready on 127.0.0.1:$port ($MARIADB_IMAGE)"
+
+      - name: Integration suite (skipped tests fail the run)
+        run: |
+          sed "s#/var/www/html/AVideo/plugin/MagicBusiness#${GITHUB_WORKSPACE}/plugin/MagicBusiness#g" tests/phpunit.xml.dist > "$RUNNER_TEMP/phpunit.ci.xml"
+          if grep -q '/var/www/html' "$RUNNER_TEMP/phpunit.ci.xml"; then
+            echo "::error::tests/phpunit.xml.dist has a path the CI rewrite does not cover"
+            exit 1
+          fi
+          php "$RUNNER_TEMP/phpunit/vendor/bin/phpunit" -c "$RUNNER_TEMP/phpunit.ci.xml" --testsuite integration --fail-on-skipped --display-skipped
+
+      - name: Database container log (only when something failed)
+        if: failure()
+        run: docker logs mh-db 2>&1 | tail -n 80 || true
+
+      - name: Remove the database container
+        if: always()
+        run: docker rm -f mh-db > /dev/null 2>&1 || true
+
+  shell:
+    name: Shell scripts - syntax and ShellCheck
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Syntax check (bash -n)
+        run: |
+          count=0
+          failed=0
+          while IFS= read -r file; do
+            count=$((count + 1))
+            bash -n "$file" || { echo "::error file=$file::bash -n failed"; failed=1; }
+          done < <(git ls-files '*.sh')
+          echo "checked $count shell scripts"
+          [ "$count" -gt 0 ] || { echo "::error::no shell scripts found"; exit 1; }
+          exit "$failed"
+
+      # ShellCheck is part of the GitHub-hosted runner image; the fallback installs the Ubuntu package.
+      # Level "warning" (errors and warnings) is enforced: all tracked scripts pass it (checked 2026-12-15 with ShellCheck 0.11.0, 0 findings).
+      # The levels "info" and "style" are not enforced (101 findings then, 83 of them SC2015: the acceptance scripts' deliberate
+      # `check && ok ... || bad ...` idiom). To see them: shellcheck --external-sources --source-path=SCRIPTDIR --severity=style <files>
+      - name: ShellCheck (level warning)
+        run: |
+          command -v shellcheck > /dev/null || { sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends shellcheck; }
+          shellcheck --version | head -n 2
+          git ls-files -z '*.sh' | xargs -0 shellcheck --external-sources --source-path=SCRIPTDIR --severity=warning
+
+  config:
+    name: Repository and configuration checks
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Nothing secret or generated is tracked
+        run: |
+          bad="$(git ls-files | grep -E '(^|/)\.env$|^\.env\.|\.pem$|\.key$|local-credentials\.env$|^deployment/certs/' | grep -vxF '.env.example' || true)"
+          if [ -n "$bad" ]; then
+            printf '%s\n' "$bad"
+            echo "::error::files that must stay local are tracked (listed above)"
+            exit 1
+          fi
+
+      - name: Development-only features are off in the shipped defaults (MH_ENV)
+        run: |
+          fail() { echo "::error::$*"; exit 1; }
+          lf() { tr -d '\r' < "$1"; }
+          lf .env.example | grep -qx 'MH_ENV=production' || fail '.env.example must set MH_ENV=production'
+          lf .env.example | grep -qx 'MH_DEV_PAYMENT_SIMULATOR=0' || fail '.env.example must set MH_DEV_PAYMENT_SIMULATOR=0'
+          lf .env.example | grep -qx 'MH_DEV_PLAYBACK_PROBE=0' || fail '.env.example must set MH_DEV_PLAYBACK_PROBE=0'
+          # the compose lines are matched literally (grep -F): the escaped dollar signs stay in the pattern
+          lf docker-compose.yml | grep -qF "MH_ENV: \${MH_ENV:-production}" || fail 'docker-compose.yml must default MH_ENV to production'
+          lf docker-compose.yml | grep -qF "MH_DEV_PAYMENT_SIMULATOR: \${MH_DEV_PAYMENT_SIMULATOR:-0}" || fail 'docker-compose.yml must default the payment simulator to off'
+          lf docker-compose.yml | grep -qF "MH_DEV_PLAYBACK_PROBE: \${MH_DEV_PLAYBACK_PROBE:-0}" || fail 'docker-compose.yml must default the playback probe to off'
+          echo "shipped defaults are production defaults"
+
+      - name: gen-secrets.sh writes a production and a development configuration; the compose file validates
+        run: |
+          fail() { echo "::error::$*"; exit 1; }
+          # value KEY: the value of KEY in .env (never printed)
+          value() { grep -m1 "^$1=" .env | cut -d= -f2-; }
+          hex48() { printf '%s' "$(value "$1")" | grep -Eq '^[0-9a-f]{48}$'; }
+
+          bash deployment/scripts/gen-secrets.sh --production > /dev/null
+          [ "$(value MH_ENV)" = production ] || fail 'gen-secrets.sh --production must write MH_ENV=production'
+          [ "$(value MH_DEV_PAYMENT_SIMULATOR)" = 0 ] || fail 'gen-secrets.sh --production must switch the payment simulator off'
+          [ "$(value MH_DEV_PLAYBACK_PROBE)" = 0 ] || fail 'gen-secrets.sh --production must switch the playback probe off'
+          [ -z "$(value MH_PAYSIM_SECRET)" ] || fail 'gen-secrets.sh --production must not create a simulator secret'
+          [ ! -e deployment/local-credentials.env ] || fail 'gen-secrets.sh --production must not write the test-account file'
+          for key in MARIADB_ROOT_PASSWORD DB_MYSQL_PASSWORD MH_TEST_DB_PASSWORD SYSTEM_ADMIN_PASSWORD; do
+            hex48 "$key" || fail "gen-secrets.sh --production: $key is not 48 hex characters"
+          done
+          docker compose --profile '*' config --quiet || fail 'docker-compose.yml does not validate with the production .env'
+
+          rm -f .env
+          bash deployment/scripts/gen-secrets.sh > /dev/null
+          [ "$(value MH_ENV)" = development ] || fail 'gen-secrets.sh (default) must write MH_ENV=development'
+          [ "$(value MH_DEV_PAYMENT_SIMULATOR)" = 1 ] || fail 'gen-secrets.sh (default) must switch the payment simulator on'
+          [ "$(value MH_DEV_PLAYBACK_PROBE)" = 1 ] || fail 'gen-secrets.sh (default) must switch the playback probe on'
+          [ "$(value MH_PAYSIM_SECRET | wc -c)" -ge 17 ] || fail 'gen-secrets.sh (default) must create a simulator secret of at least 16 characters'
+          [ -e deployment/local-credentials.env ] || fail 'gen-secrets.sh (default) must write the test-account file'
+          docker compose --profile '*' config --quiet || fail 'docker-compose.yml does not validate with the development .env'
+          rm -f .env deployment/local-credentials.env
+          echo "gen-secrets.sh and docker-compose.yml behave as documented"
+
+      - name: Every action is pinned to a full commit SHA with a release comment
+        run: |
+          bad="$(grep -rnE '^[[:space:]]*-?[[:space:]]*uses:' .github \
+                 | grep -vE 'uses:[[:space:]]+[^@[:space:]]+@[0-9a-f]{40}[[:space:]]+#[[:space:]]*[^[:space:]]+' || true)"
+          if [ -n "$bad" ]; then
+            printf '%s\n' "$bad"
+            echo "::error::every 'uses:' must be owner/name@<40 hex characters> # <release> (listed above are the violations)"
+            exit 1
+          fi
+          echo "all actions are pinned"

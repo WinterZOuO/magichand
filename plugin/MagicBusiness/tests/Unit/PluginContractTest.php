@@ -1,5 +1,6 @@
 <?php
 
+use MagicBusiness\Services\Environment;
 use MagicBusiness\Services\Hooks;
 use MagicBusiness\Services\Logger;
 use PHPUnit\Framework\TestCase;
@@ -34,6 +35,8 @@ final class PluginContractTest extends TestCase
     {
         Logger::setSink(null);
         putenv('MH_DEV_PLAYBACK_PROBE');
+        putenv('MH_ENV');
+        Environment::forgetReported();
         unset($_GET['file'], $_GET['folder']);
     }
 
@@ -104,12 +107,13 @@ final class PluginContractTest extends TestCase
     public function testProbeSettingsRequireTheEnvironmentFlag(): void
     {
         $cfg = ['mode' => 'deny', 'videoIds' => '42', 'userIds' => ''];
-        $this->assertSame([], Hooks::probeSettings($cfg, null), 'flag unset');
-        $this->assertSame([], Hooks::probeSettings($cfg, '0'));
-        $this->assertSame([], Hooks::probeSettings($cfg, 'true'), 'only the exact value 1 enables the probe');
-        $this->assertSame([], Hooks::probeSettings(['mode' => 'off', 'videoIds' => '42'], '1'), 'mode off');
-        $this->assertSame([], Hooks::probeSettings([], '1'));
-        $this->assertSame($cfg, Hooks::probeSettings($cfg, '1'));
+        $this->assertSame([], Hooks::probeSettings($cfg, null, 'development'), 'flag unset');
+        $this->assertSame([], Hooks::probeSettings($cfg, '0', 'development'));
+        $this->assertSame([], Hooks::probeSettings($cfg, 'true', 'development'), 'only the exact value 1 enables the probe');
+        $this->assertSame([], Hooks::probeSettings(['mode' => 'off', 'videoIds' => '42'], '1', 'development'), 'mode off');
+        $this->assertSame([], Hooks::probeSettings([], '1', 'development'));
+        $this->assertSame($cfg, Hooks::probeSettings($cfg, '1', 'development'));
+        // the matrix with the MH_ENV marker (production, typos, no marker) is in DevFeatureGuardTest
     }
 
     public function testProbeIsDrivenByConfigurationOnlyWhenTheFlagIsSet(): void
@@ -117,6 +121,7 @@ final class PluginContractTest extends TestCase
         $deny = new stdClass();
         $deny->value = 'deny';
         PluginAbstract::$testStoredData = ['playbackProbeMode' => $deny, 'playbackProbeVideoIds' => '42'];
+        putenv('MH_ENV=development');
         putenv('MH_DEV_PLAYBACK_PROBE=1');
         $this->assertSame(-1, $this->plugin->userCanWatchVideo(1, 42));
         $grant = new stdClass();
@@ -125,6 +130,21 @@ final class PluginContractTest extends TestCase
         $this->assertSame(1, $this->plugin->userCanWatchVideo(7, 42), 'the probe can approve a listed video for a listed user');
         putenv('MH_DEV_PLAYBACK_PROBE=0');
         $this->assertSame(-1, $this->plugin->userCanWatchVideo(7, 42), 'without the flag the probe is ignored and the (unavailable) Entitlement Service denies');
+    }
+
+    /** Review fix A1: with the flag on but no MH_ENV=development (production, unset, a typo) the probe does not exist. */
+    public function testProbeIsRefusedWithoutTheDevelopmentMarkerEvenWhenTheFlagIsSet(): void
+    {
+        $grant = new stdClass();
+        $grant->value = 'grant';
+        PluginAbstract::$testStoredData = ['playbackProbeMode' => $grant, 'playbackProbeVideoIds' => '42', 'playbackProbeUserIds' => '7'];
+        putenv('MH_DEV_PLAYBACK_PROBE=1');
+        foreach ([null, '', 'production', 'Development', 'staging'] as $marker) {
+            $marker === null ? putenv('MH_ENV') : putenv('MH_ENV=' . $marker);
+            $this->assertSame(-1, $this->plugin->userCanWatchVideo(7, 42), 'MH_ENV=' . var_export($marker, true) . ': the probe must not grant');
+        }
+        putenv('MH_ENV=development');
+        $this->assertSame(1, $this->plugin->userCanWatchVideo(7, 42), 'the same configuration works in development');
     }
 
     public function testAdminMenuAndDependencies(): void

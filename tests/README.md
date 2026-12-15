@@ -11,11 +11,39 @@ Two layers, one command each.
 | **Screenshots** of the live site (1440 and 390 px wide) with the official Playwright image | `bash tests/visual/run-capture.sh before` / `after` | stack up; Docker; the first run builds the local tooling image (official Playwright image, about 2 GB, plus two small packages) |
 
 ## Plugin tests
-* Location: `plugin/MagicBusiness/tests/` (`Unit/`, `Integration/`, `stubs/`, `bootstrap.php`); configuration: `tests/phpunit.xml.dist`. Expected result today: `OK (353 tests, 5063 assertions)` (about 8 minutes; the frontend-branding step added 34 tests).
+* Location: `plugin/MagicBusiness/tests/` (`Unit/`, `Integration/`, `stubs/`, `bootstrap.php`); configuration: `tests/phpunit.xml.dist`. Expected result: `OK` with the counts of the newest row of the table "Size of the plugin suite over time" below (about 8 minutes).
 * The runner image `magichand/avideo-tests` = the Streamer image + a locked PHPUnit 12.5 installed in `/opt/phpunit` from `deployment/tests/composer.lock`. (AVideo's own `vendor/phpunit` is unusable: a `.gitignore` pattern removes a PHPUnit source file.)
 * **Safety:** integration tests connect as the restricted DB user `mh_test`, which can only create/use/drop databases named `mh_test_*` (see `deployment/db/initdb/10-extra-databases.sh`). Each test creates its own random scratch schema and drops it. The real `avideo` / `avideo_encoder` databases are unreachable, so no test can modify real records.
 * `AvideoContractTest` reads the REAL AVideo source of the pinned release and fails if an extension point MagicBusiness relies on (plugin base class, `userCanWatchVideo` aggregator, `xsendfilePreVideoPlay` call sites, API dispatch naming) changes. Run it after every AVideo upgrade.
 * Integration tests that touch a portal build the request through `PortalTestCase::request()`, which delivers parameters the way AVideo does (`*_id` as integers; see `AvideoRequestFilterTest`). Add new tests next to these: pure logic in `Unit/`, anything touching MariaDB extends `DbTestCase` or `CommerceTestCase` (`Integration/`). Every shipped file must have LF line endings (`SchemaFilesTest`); check with `file <path>` after using an editor that writes CRLF.
+
+### Size of the plugin suite over time
+
+Every document that quotes a test count quotes the day it was measured; this table says which count belongs to which state of the repository
+(`bash deployment/scripts/run-tests.sh`, PHPUnit 12.5, PHP 8.5). Reports of a past milestone keep their own numbers on purpose.
+
+| Measured on | State | Tests | Assertions | Where recorded |
+|---|---|---|---|---|
+| 2026-12-03 | Phase 0 acceptance | 76 | 254 | `docs/phase-0/ACCEPTANCE-REPORT.md` |
+| 2026-12-04 | Phase 1 acceptance | 314 | 4651 | `docs/phase-1/ACCEPTANCE-REPORT.md`, `docs/phase-1/PROGRESS.md` |
+| 2026-12-05 | after the frontend-branding step (+34 tests) | 353 | 5063 | `docs/frontend/PROGRESS.md`, `docs/frontend/THEME.md` |
+| 2026-12-15 | after the review fixes A and B (+45 tests: development-feature guard, badge translation, unknown block type, admin tab list) | 398 | 5272 | `docs/review-fixes/A-B-REPORT.md` (9 min 49 s; the unit suite alone: 186 tests, 1703 assertions) |
+
+## Continuous integration (`.github/workflows/`)
+GitHub Actions runs `ci.yml` on every push to `main` and on every pull request that targets `main` (read-only token, no repository secrets);
+`codeql.yml` scans the workflow files (CodeQL has no PHP support); `dependabot.yml` proposes updates of the actions and of the locked PHPUnit.
+
+| Job | What it checks |
+|---|---|
+| `php` | `php -l` on every tracked PHP file (PHP 8.5, the version of the AVideo image), then the **unit suite**. Skipped tests FAIL this run: the AVideo contract tests need the AVideo source, so the job fetches the PINNED commit of `deployment/versions.env` (sparse, shallow, hash verified) and only reads it as text. A test that starts reading another AVideo directory shows up as a skip: add that directory to the sparse list in `ci.yml`. |
+| `integration` | the **database suite** against a throw-away `mariadb` container started from the same image, `my.cnf` and init script as `docker-compose.yml`, with random passwords created for the run. |
+| `shell` | `bash -n` on every tracked shell script; ShellCheck at level `warning` (errors and warnings; all scripts pass today). The levels `info` and `style` are not enforced (about 100 findings, mostly the deliberate `check && ok ... \|\| bad ...` idiom of the acceptance scripts). |
+| `config` | no secret or key file tracked; the shipped defaults keep the development-only features off (`MH_ENV=production`); `gen-secrets.sh` writes the production and the development configuration as documented; `docker compose config` validates; every action is pinned to a full commit SHA. |
+
+CI does NOT replace the local runs. The Docker stack, the acceptance scripts and the screenshots need the built AVideo and Encoder images
+(about 3 GiB of RAM, 20+ minutes) and stay local: run `bash deployment/scripts/run-tests.sh` and `bash tests/acceptance/run-all.sh` before a
+release. The CI jobs use the same `tests/phpunit.xml.dist` as the tests container; they only rewrite its three absolute plugin paths
+(`/var/www/html/AVideo/plugin/MagicBusiness`) to the checkout.
 
 ## Acceptance scripts (`tests/acceptance/`)
 Black-box checks against `https://localhost:8443` that produce the evidence in `docs/phase-0/ACCEPTANCE-REPORT.md`.
@@ -25,7 +53,7 @@ Each script can be run alone (`bash tests/acceptance/<script>`); `run-all.sh` ru
 
 | Script | Proves | Time |
 |---|---|---|
-| `10-stack.sh` | services healthy, no OOM, pinned versions == image labels == checkouts, HTTPS over the local CA from host and both containers (no `-k`), Encoder same-origin and registered, named volumes, only `plugin/MagicBusiness` bind-mounted into the AVideo tree, cron, exposure checks | ~2.5 min |
+| `10-stack.sh` | services healthy, no OOM, pinned versions == image labels == checkouts, HTTPS over the local CA from host and both containers (no `-k`), Encoder same-origin and registered, named volumes, only `plugin/MagicBusiness` bind-mounted into the AVideo tree, cron, exposure checks, the security response headers on six paths (HSTS, nosniff, frame, referrer, report-only CSP, `Server: Apache`), and that every script and style sheet of three pages has a Content-Type that `nosniff` accepts | ~2.5 min |
 | `15-no-core-modification.sh` (FULL) | every tracked upstream file in the running containers is byte-identical to the pinned checkout (git blob hashes) | ~4 min |
 | `20-accounts.sh` | admin login, test member/tutor registration (secret-authenticated API; CAPTCHA never bypassed) and login, role flags, a fresh throw-away member is registered, logs in and is removed again (proves the sign-up route works now), admin-only endpoints refuse non-admins | ~1.5 min |
 | `30-plugin-lifecycle.sh` | MagicBusiness registered/active, config JSON, the live `mh_` tables and recorded migrations equal what the plugin's own SQL files define, only `mh_` tables beyond AVideo's, migrations idempotent, admin page + CSRF/origin checks, deactivate/reactivate, update/database scripts, log redaction, runs `run-tests.sh` | ~7 min |

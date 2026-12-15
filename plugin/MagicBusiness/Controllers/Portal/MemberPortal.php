@@ -223,8 +223,8 @@ final class MemberPortal extends Portal
     }
 
     /**
-     * Development-only stand-in for the provider's payment page (only when MH_DEV_PAYMENT_SIMULATOR=1 and a secret is set;
-     * otherwise 404). It pays by sending the same SIGNED webhook a real provider would send, through the same settlement code.
+     * Development-only stand-in for the provider's payment page (only when MH_ENV=development, MH_DEV_PAYMENT_SIMULATOR=1 and a
+     * secret is set; otherwise 404). It pays by sending the same SIGNED webhook a real provider would send, through the same settlement code.
      */
     protected function simulatorPage(): array
     {

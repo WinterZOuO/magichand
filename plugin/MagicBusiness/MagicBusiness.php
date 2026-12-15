@@ -23,6 +23,7 @@ require_once $global['systemRootPath'] . 'plugin/Plugin.abstract.php';
 require_once __DIR__ . '/Services/bootstrap.php';
 
 use MagicBusiness\Services\Container;
+use MagicBusiness\Services\Environment;
 use MagicBusiness\Services\Hooks;
 use MagicBusiness\Services\Logger;
 use MagicBusiness\Services\PlaybackProbe;
@@ -114,7 +115,7 @@ class MagicBusiness extends PluginAbstract
         $obj->footerPrivacyUrl = '';
 
         self::addDataObjectHelper('logLevel', 'Log level', 'Minimum level written to the AVideo log (secrets are always redacted).');
-        self::addDataObjectHelper('playbackProbeMode', 'Phase 0 playback probe', 'DEVELOPMENT ONLY and effective only when the environment variable MH_DEV_PLAYBACK_PROBE=1. off = inert. deny = refuse the listed videos to everyone except admins. grant = approve the listed videos ONLY for the listed users. Production access is decided by the Entitlement Service, never by this probe.');
+        self::addDataObjectHelper('playbackProbeMode', 'Phase 0 playback probe', 'DEVELOPMENT ONLY: effective only when the environment variables MH_ENV=development and MH_DEV_PLAYBACK_PROBE=1 are both set (a production host never runs it). off = inert. deny = refuse the listed videos to everyone except admins. grant = approve the listed videos ONLY for the listed users. Production access is decided by the Entitlement Service, never by this probe.');
         self::addDataObjectHelper('playbackProbeVideoIds', 'Probe video IDs', 'Comma-separated videos.id values the probe applies to.');
         self::addDataObjectHelper('playbackProbeUserIds', 'Probe user IDs', 'Comma-separated users.id values approved in grant mode.');
         self::addDataObjectHelper('themeEnabled', 'MagicHand look', 'Load the MagicHand stylesheet and footer on every page. Turn it off to see stock AVideo again; nothing else changes.');
@@ -405,11 +406,15 @@ class MagicBusiness extends PluginAbstract
         }, $this->probe());
     }
 
-    /** Dev playback probe settings: empty unless the environment flag MH_DEV_PLAYBACK_PROBE=1 AND the plugin mode is not "off". */
+    /**
+     * Dev playback probe settings: empty unless MH_DEV_PLAYBACK_PROBE=1 AND MH_ENV=development AND the plugin mode is not "off"
+     * (a production host never runs the probe, whatever its flag says: Services/Environment.php).
+     */
     private function probe(): array
     {
         $flag = getenv('MH_DEV_PLAYBACK_PROBE');
-        return Hooks::probeSettings($this->probeConfig(), $flag === false ? null : (string) $flag);
+        $environment = getenv(Environment::VARIABLE);
+        return Hooks::probeSettings($this->probeConfig(), $flag === false ? null : (string) $flag, $environment === false ? null : (string) $environment);
     }
 
     private function probeConfig(): array

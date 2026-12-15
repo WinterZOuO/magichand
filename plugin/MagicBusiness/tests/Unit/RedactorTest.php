@@ -16,15 +16,23 @@ final class RedactorTest extends TestCase
 
     public static function secretStrings(): array
     {
+        // Fake values in REAL formats (the Redactor matches formats, so the test needs them). They are assembled at runtime from
+        // pieces, so no complete key-shaped literal sits in the repository for secret scanners to flag (review fix A11); the
+        // Redactor receives exactly the same full strings as before.
+        $stripe = 'sk_' . 'live_' . '51ABCDEFGHIJKLMNOP';
+        $webhook = 'whsec' . '_' . 'abcdefghijklmnopqrstuvwxyz012345';
+        $awsExample = 'AKIA' . 'IOSFODNN7EXAMPLE';                      // the example key of the AWS documentation
+        $jwtSignature = 'SflKxwRJSMeKKF2QT4' . 'fwpMeJf36POk6yJV';
+        $jwt = 'eyJhbGciOiJIUzI1NiJ9' . '.' . 'eyJzdWIiOiIxMjM0NTY3ODkwIn0' . '.' . $jwtSignature;
         return [
             'bearer header' => ['Authorization: Bearer abcdefghijklmnop1234567890', 'abcdefghijklmnop1234567890'],
             'password kv' => ['login failed password=Sup3rS3cret! user=bob', 'Sup3rS3cret!'],
             'json password' => ['{"user":"bob","password":"hunter2hunter2"}', 'hunter2hunter2'],
-            'api key' => ['apikey=AKIAIOSFODNN7EXAMPLE', 'AKIAIOSFODNN7EXAMPLE'],
+            'api key' => ['apikey=' . $awsExample, $awsExample],
             'url credentials' => ['mysql://avideo:dbp4ssw0rd@db:3306/avideo', 'dbp4ssw0rd'],
-            'stripe key' => ['using sk_live_51ABCDEFGHIJKLMNOP', 'sk_live_51ABCDEFGHIJKLMNOP'],
-            'webhook secret' => ['whsec_abcdefghijklmnopqrstuvwxyz012345', 'whsec_abcdefghijklmnopqrstuvwxyz012345'],
-            'jwt' => ['token eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0NTY3ODkwIn0.SflKxwRJSMeKKF2QT4fwpMeJf36POk6yJV', 'SflKxwRJSMeKKF2QT4'],
+            'stripe key' => ['using ' . $stripe, $stripe],
+            'webhook secret' => [$webhook, $webhook],
+            'jwt' => ['token ' . $jwt, 'SflKxwRJSMeKKF2QT4'],
             'card number (Luhn valid)' => ['paid with 4111 1111 1111 1111 today', '4111 1111 1111 1111'],
         ];
     }
