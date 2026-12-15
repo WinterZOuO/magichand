@@ -100,3 +100,9 @@ No AVideo core or third-party plugin file is modified (proved by byte comparison
 MagicBusiness owns only `mh_*` tables; secrets never enter git or the docs; paid AVideo plugins are neither bought nor worked around -
 what depends on them is documented as UNVERIFIED. No payment-provider account was created and no credential was entered into any
 provider.
+
+## License
+
+MagicHand (the MagicBusiness plugin, deployment files, tests and docs in this repository) is licensed under the
+GNU Affero General Public License v3.0; see [LICENSE](LICENSE). AVideo and AVideo-Encoder, which this project runs
+unmodified, are separate projects under their own AGPL-3.0 licences.
