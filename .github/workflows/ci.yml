@@ -29,7 +29,6 @@ on:
     branches: [main]
   pull_request:
     branches: [main]
-  workflow_dispatch:
 
 permissions:
   contents: read
@@ -66,36 +65,6 @@ jobs:
           echo "repository=$repo" >> "$GITHUB_OUTPUT"
           echo "commit=$AVIDEO_COMMIT" >> "$GITHUB_OUTPUT"
           echo "Pinned AVideo: $repo $AVIDEO_REF ($AVIDEO_COMMIT)"
-
-      # Only the directories the contract tests read (AvideoContractTest, BrandingTest, ThemeTest). Cone mode also brings the files that sit
-      # directly in the parent directories (plugin/AVideoPlugin.php, view/hls.php, .htaccess, ...). A new test that reads another directory
-      # would be SKIPPED (file not found), and the unit run below fails on skipped tests, so the list cannot rot silently.
-      - name: Fetch the pinned AVideo source (read as text by the contract tests, never executed)
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          repository: ${{ steps.pin.outputs.repository }}
-          ref: ${{ steps.pin.outputs.commit }}
-          path: vendor-src/AVideo
-          fetch-depth: 1
-          persist-credentials: false
-          sparse-checkout: |
-            objects
-            install
-            view/include
-            plugin/API
-            plugin/Scheduler
-            plugin/CustomizeAdvanced
-            plugin/Gallery
-            plugin/MobileManager
-            plugin/Layout
-
-      - name: Verify the AVideo checkout is exactly the pinned commit
-        env:
-          PINNED_COMMIT: ${{ steps.pin.outputs.commit }}
-        run: |
-          actual="$(git -C vendor-src/AVideo rev-parse HEAD)"
-          [ "$actual" = "$PINNED_COMMIT" ] || { echo "::error::vendor-src/AVideo is at $actual, expected $PINNED_COMMIT"; exit 1; }
-          echo "AVideo source verified at $actual"
 
       - name: Set up PHP 8.5
         uses: shivammathur/setup-php@eb7c497e18156a6bbabfef1d3a82760b9eda3962 # 2.40.0
@@ -135,6 +104,37 @@ jobs:
           cp deployment/tests/composer.json deployment/tests/composer.lock "$RUNNER_TEMP/phpunit/"
           composer install --working-dir="$RUNNER_TEMP/phpunit" --no-interaction --no-progress --no-scripts --prefer-dist
           php "$RUNNER_TEMP/phpunit/vendor/bin/phpunit" --version
+
+      # Fetched only after PHP and PHPUnit are installed, so nothing is installed or cached once a second repository is in the workspace.
+      # Only the directories the contract tests read (AvideoContractTest, BrandingTest, ThemeTest). Cone mode also brings the files that sit
+      # directly in the parent directories (plugin/AVideoPlugin.php, view/hls.php, .htaccess, ...). A new test that reads another directory
+      # would be SKIPPED (file not found), and the unit run below fails on skipped tests, so the list cannot rot silently.
+      - name: Fetch the pinned AVideo source (read as text by the contract tests, never executed)
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ${{ steps.pin.outputs.repository }}
+          ref: ${{ steps.pin.outputs.commit }}
+          path: vendor-src/AVideo
+          fetch-depth: 1
+          persist-credentials: false
+          sparse-checkout: |
+            objects
+            install
+            view/include
+            plugin/API
+            plugin/Scheduler
+            plugin/CustomizeAdvanced
+            plugin/Gallery
+            plugin/MobileManager
+            plugin/Layout
+
+      - name: Verify the AVideo checkout is exactly the pinned commit
+        env:
+          PINNED_COMMIT: ${{ steps.pin.outputs.commit }}
+        run: |
+          actual="$(git -C vendor-src/AVideo rev-parse HEAD)"
+          [ "$actual" = "$PINNED_COMMIT" ] || { echo "::error::vendor-src/AVideo is at $actual, expected $PINNED_COMMIT"; exit 1; }
+          echo "AVideo source verified at $actual"
 
       # tests/phpunit.xml.dist names the paths of the tests container (/var/www/html/AVideo/plugin/MagicBusiness); here the plugin is in the workspace.
       - name: Unit suite (no database; skipped tests fail the run)
