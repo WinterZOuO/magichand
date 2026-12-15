@@ -47,7 +47,7 @@ READY=0
 for attempt in 1 2 3; do
   docker rm -f "$NAME" >/dev/null 2>&1 || true
   docker run -d --name "$NAME" -m 400m -e MARIADB_ROOT_PASSWORD="$PW" "$IMAGE" >/dev/null
-  for i in $(seq 1 60); do
+  for _ in $(seq 1 60); do
     [ "$(docker inspect -f '{{.State.Running}}' "$NAME" 2>/dev/null || echo false)" = true ] || break    # the entrypoint gave up
     docker exec -e MYSQL_PWD="$PW" "$NAME" mariadb -h127.0.0.1 -uroot -e 'SELECT 1' >/dev/null 2>&1 && { READY=1; break 2; }
     sleep 2

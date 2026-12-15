@@ -1,5 +1,11 @@
 # Phase 1 - Acceptance report (member and business core)
 
+> **Which numbers are which (note 2026-12-15).** This report is the snapshot of the Phase 1 acceptance of **2026-12-04**: the plugin suite
+> had **314 tests, 4651 assertions** then, and every count below is from that day. The suite has grown since: the frontend-branding step of
+> 2026-12-05 added 34 tests (**353 tests, 5063 assertions**, `docs/frontend/PROGRESS.md`) and the review fixes of 2026-12-15 added more.
+> The README and `tests/README.md` quote the newest recorded run; the history is the table "Size of the plugin suite over time" in
+> `tests/README.md`. The figures here are not corrected on purpose: they are what was measured at acceptance.
+
 **Verdict: Phase 1 is accepted on the development stack with the payment simulator.** All 13 steps of MASTER-PROMPT section 7 pass
 against the live stack (script 80: 207 checks, none failed), the plugin suite passes (314 tests, 4651 assertions), the 29 required
 tests of MASTER-PROMPT section 4 exist and pass, and every Phase 0 regression script passes. Three things need the reader's attention:

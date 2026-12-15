@@ -1,6 +1,7 @@
 <?php
 
 use MagicBusiness\Controllers\Portal\Html;
+use MagicBusiness\Services\Logger;
 use PHPUnit\Framework\TestCase;
 
 /**
@@ -23,6 +24,8 @@ final class HtmlRendererTest extends TestCase
     protected function tearDown(): void
     {
         Html::setTranslator(null);
+        Logger::setSink(null);
+        Logger::setThreshold(null);
     }
 
     private function assertSafe(string $html, string $context): void
@@ -173,6 +176,65 @@ final class HtmlRendererTest extends TestCase
         Html::setTranslator(null);
         $plain = Html::page($this->view([['type' => 'table', 'id' => 't', 'title' => 'My table', 'columns' => ['c' => 'Column'], 'rows' => [['c' => 'x']], 'empty' => 'none']]));
         $this->assertStringContainsString('<h3 class="mh-card-title">My table</h3>', $plain, 'without a translator the text is shown as written');
+    }
+
+    /** Review fix A4: a badge shows a fixed status word, so it is interface text: translated, and the result is escaped. */
+    public function testBadgeTextGoesThroughTheTranslatorAndStaysEscaped(): void
+    {
+        Html::setTranslator(static function (string $s): string {
+            return $s === 'PAID' ? 'Paid & "settled"' : '<i>' . $s . '</i>';
+        });
+        $rows = [['b' => ['badge' => 'PAID', 'level' => 'success']], ['b' => ['badge' => 'PENDING', 'level' => 'warning']]];
+        $html = Html::page($this->view([['type' => 'table', 'id' => 't', 'title' => '', 'columns' => ['b' => 'B'], 'rows' => $rows, 'empty' => '']]));
+        $this->assertStringContainsString('<span class="label label-success mh-badge">Paid &amp; &quot;settled&quot;</span>', $html);
+        $this->assertStringContainsString('<span class="label label-warning mh-badge">&lt;i&gt;PENDING&lt;/i&gt;</span>', $html);
+        $this->assertStringNotContainsString('<i>', $html, 'translator output inside a badge is escaped like everything else');
+        $this->assertSame('PAID', Html::plain(['badge' => 'PAID', 'level' => 'success']), 'the JSON form is for machines and is never translated');
+
+        Html::setTranslator(null);
+        $plain = Html::page($this->view([['type' => 'table', 'id' => 't', 'title' => '', 'columns' => ['b' => 'B'], 'rows' => [['b' => ['badge' => 'PAID', 'level' => 'success']]], 'empty' => '']]));
+        $this->assertStringContainsString('<span class="label label-success mh-badge">PAID</span>', $plain, 'without a translator the word is shown as written');
+    }
+
+    /** Review fix A5: an unknown block type renders nothing in the page but is no longer silent. */
+    public function testAnUnknownBlockTypeRendersNothingAndIsLogged(): void
+    {
+        $lines = [];
+        Logger::setThreshold('warning');
+        Logger::setSink(static function (string $level, string $line) use (&$lines): void {
+            $lines[] = [$level, $line];
+        });
+        $html = Html::page($this->view([
+            ['type' => 'text', 'text' => 'before'],
+            ['type' => 'carousel', 'id' => 'x1', 'note' => 'cell-data-that-must-not-be-logged'],
+            ['type' => 'text', 'text' => 'after'],
+        ], ['page' => 'orders', 'portal' => 'member']));
+        $this->assertStringContainsString('before', $html);
+        $this->assertStringContainsString('after', $html);
+        $this->assertStringNotContainsString('carousel', $html, 'nothing of an unknown block reaches the page');
+        $this->assertStringNotContainsString('cell-data-that-must-not-be-logged', $html);
+        $this->assertCount(1, $lines, 'one warning per unknown block');
+        $this->assertSame('warning', $lines[0][0]);
+        $this->assertStringContainsString('unknown block type', $lines[0][1]);
+        $this->assertStringContainsString('"type":"carousel"', $lines[0][1]);
+        $this->assertStringContainsString('"page":"orders"', $lines[0][1]);
+        $this->assertStringContainsString('"portal":"member"', $lines[0][1]);
+        $this->assertStringNotContainsString('cell-data-that-must-not-be-logged', $lines[0][1], 'block contents are never logged');
+    }
+
+    public function testMalformedBlocksAreLoggedWithoutPhpNoticesAndKnownBlocksStayQuiet(): void
+    {
+        $lines = [];
+        Logger::setThreshold('warning');
+        Logger::setSink(static function (string $level, string $line) use (&$lines): void {
+            $lines[] = $line;
+        });
+        $html = Html::page($this->view([[], ['type' => ['nested']], ['type' => str_repeat('x', 500)], ['type' => 'text', 'text' => 'ok']]));
+        $this->assertStringContainsString('ok', $html);
+        $this->assertCount(3, $lines, 'the three malformed blocks are reported, the text block is not');
+        $this->assertStringContainsString('"type":"NULL"', $lines[0], 'a missing type is described by its type name');
+        $this->assertStringContainsString('"type":"array"', $lines[1]);
+        $this->assertLessThan(400, strlen($lines[2]), 'a very long type is cut');
     }
 
     public function testBadgesAndRowButtonsKeepTheirSecurityMarkup(): void

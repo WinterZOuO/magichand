@@ -84,7 +84,8 @@ bash deployment/scripts/run-tests.sh                     # unit + DB integration
 bash deployment/scripts/run-tests.sh --testsuite unit    # unit only
 ```
 
-Expected (after the frontend-branding step): `OK (353 tests, 5063 assertions)` with PHPUnit 12.5 on PHP 8.5 (Phase 0: 76 tests; throw-away container;
+Expected: `OK` with the counts of the newest row of the table "Size of the plugin suite over time" in `tests/README.md` (398 tests, 5272 assertions on 2026-12-15;
+Phase 0: 76 tests), with PHPUnit 12.5 on PHP 8.5 (throw-away container;
 integration tests use scratch databases `mh_test_*` through an account that cannot touch the real databases; 4 to 10 minutes).
 
 ### Run the acceptance suite (black-box checks against the running stack)
@@ -145,7 +146,8 @@ The same `docker-compose.yml` is the production definition. Differences (all env
    `make-certs.sh`: either your CA, or Let's Encrypt. The official AVideo image already contains
    `certbot` (`python3-certbot-apache`); using it behind this compose file is **UNVERIFIED** - the simplest
    verified-by-design alternative is to obtain the certificate on the host (certbot standalone / DNS-01 /
-   your load balancer) and mount it, renewing with `docker compose restart streamer`.
+   your load balancer) and mount it, renewing with `docker compose restart streamer`. Keep `server.key` at mode 600: only Apache's master
+   process, which runs as root in the container, has to read it (review fix A9; `make-certs.sh` now creates it that way).
 2. **Secrets.** Run `gen-secrets.sh` on the server, keep `.env` mode 600, back it up in a secret
    manager. Compose passes secrets as environment variables (visible to anyone who can run
    `docker inspect`); for stricter setups move them to Docker/Swarm secrets or a secret manager (not done in Phase 0).
@@ -167,12 +169,26 @@ The same `docker-compose.yml` is the production definition. Differences (all env
    bind mount on a fast local disk; AVideo's storage plugins (S3/B2/FTP/CDN) are separate
    plugins and **UNVERIFIED** here. Size for original + HLS + MP4 renditions.
 6. **Hardening to do before launch** (see `docs/architecture/SECURITY-DESIGN.md`): firewall (only 80/443 in),
-   HSTS, `ServerTokens Prod` (the entrypoint writes it, but Ubuntu's later-loaded `security.conf` overrides it, so the
-   `Server:` header still shows the OS - SECURITY-DESIGN S13), the vhost rules that close the direct-media gaps
+   a real certificate (HSTS, `ServerTokens Prod` and the other response headers are sent by our Apache configuration since review fix A2, item 8 below),
+   the vhost rules that close the direct-media gaps
    (`AVIDEO-INTEGRATION.md` section 5), log shipping, backups off-host and encrypted, fail2ban or equivalent on
    the login endpoints, a reverse proxy/WAF if desired.
 7. **Scaling the Encoder.** A separate Encoder host is possible only if its URL resolves to a **public** IP
    (the Streamer's SSRF guard rejects private addresses) - not built or tested.
+8. **Security response headers (review fix A2).** The Streamer's Apache sends `Server: Apache` (no version), `X-Content-Type-Options: nosniff`,
+   `X-Frame-Options: SAMEORIGIN`, `Referrer-Policy: strict-origin-when-cross-origin`, `Content-Security-Policy-Report-Only` and, over HTTPS,
+   `Strict-Transport-Security: max-age=31536000` (details and limits: `docs/architecture/SECURITY-DESIGN.md` section 7.4). Consequences to know:
+   * **HSTS only works over a certificate the browser trusts** and is remembered per host name for a year, not per port. With the
+     development CA it is ignored by browsers that do not trust it; in a browser that trusts it, `localhost` becomes HTTPS-only (clear it in
+     the browser's HSTS settings if other local HTTP servers on `localhost` stop answering). On a production host this is what you want.
+     There is no `includeSubDomains` and no `preload`: add them yourself only when every subdomain serves HTTPS and you accept that the
+     preload list is hard to leave.
+   * **`X-Frame-Options: SAMEORIGIN` stops other sites from embedding your videos** (AVideo's embed code, an iframe of `/videoEmbeded/...`). To allow
+     it, add to `deployment/streamer/apache/app-common.conf.tmpl`, after the headers block:
+     `<LocationMatch "^/videoEmbeded/"> Header always unset X-Frame-Options </LocationMatch>` (and the matching `frame-ancestors` source in the CSP when it is enforced).
+   * **The CSP is report-only.** Enforcing it is a later, deliberate step (SECURITY-DESIGN 7.4).
+   * The headers are rendered when the Streamer starts: after pulling this change run `docker compose up -d` (the compose file now also mounts
+     `vhost.conf.tmpl`); `restart` is enough for later edits of the two templates. Then restart the Encoder if `/Encoder/` answers 503.
 
 ## 7. Backup and recovery
 
@@ -255,9 +271,14 @@ Operational notes for the member and business core. The reasoning is in `docs/ar
 3. **Scheduler.** The Streamer's cron runs AVideo's Scheduler every minute, which calls the plugin's `executeEveryMinute()` (commission
    maturity, order expiry). If the Scheduler plugin is deactivated or cron stops, commissions never become available; the admin
    dashboard warns when the last run is older than five minutes, and the admin action `run_maintenance` runs the job by hand.
-4. **Settings in `.env`** (see `.env.example`): `MH_DEV_PAYMENT_SIMULATOR` and `MH_PAYSIM_SECRET` (development only, must be 0 in
-   production), `MH_DEV_PLAYBACK_PROBE` (development only), `MH_STRIPE_SECRET_KEY` and `MH_STRIPE_WEBHOOK_SECRET` (empty until the owner supplies
+4. **Settings in `.env`** (see `.env.example`): `MH_ENV` (`production` on a production host; **unset also means production**),
+   `MH_DEV_PAYMENT_SIMULATOR` and `MH_PAYSIM_SECRET` (development only, must be 0 in production; the plugin refuses the simulator and the
+   playback probe unless `MH_ENV=development` AND the flag is 1, so a flag copied from a development `.env` cannot switch them on),
+   `MH_DEV_PLAYBACK_PROBE` (development only), `MH_STRIPE_SECRET_KEY` and `MH_STRIPE_WEBHOOK_SECRET` (empty until the owner supplies
    them; several webhook secrets may be listed for rotation), `MH_INTERNAL_ADDRESSES` (set it when a reverse proxy on the same host forwards public traffic).
+   Generate the file with `bash deployment/scripts/gen-secrets.sh --production` on a production host (the default, without the flag, writes a
+   DEVELOPMENT `.env` and says so when it is written). After editing `.env` run `docker compose up -d` so the Streamer is recreated with the new
+   environment (`restart` keeps the old one).
    Business settings (default currency HKD, hold period 7 days, minimum payout HKD 50.00, open payout cap 3, commission default 30 percent) are in the admin portal, page `settings`.
 5. **Stripe go-live checklist** (UNVERIFIED until done): create the keys in the Stripe dashboard yourself (this project never creates provider
    accounts or enters credentials), put them in `.env`, register the webhook endpoint

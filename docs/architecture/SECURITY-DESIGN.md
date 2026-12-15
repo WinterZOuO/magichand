@@ -55,7 +55,7 @@ deployment layer or in MagicBusiness. Evidence: `docs/phase-0/CODEBASE-RECONNAIS
 | S10 | Several plugins are enabled by default that need services this deployment does not run (`Live`, `Meet`, `YPTSocket`, `User_Location`). Unneeded attack surface. | Low-Medium | review and deactivate in Phase 1; effect unverified (U5) |
 | S11 | `videos/configuration.php` (DB password, salts) sits in the media volume and therefore in every media backup. | Medium | encrypt backups, keep them off the host; `.env` is deliberately not in the backup |
 | S12 | The CSRF HMAC key is the AVideo salt used directly. | Low | derive a purpose-specific key (`HMAC(salt, "magicbusiness-csrf-v1")`) in Phase 1 |
-| S13 | The `Server:` header shows `Apache/2.4.66 (Ubuntu)`: our `ServerTokens Prod` (`/etc/apache2/conf-enabled/magichand-mpm.conf`, written by `deployment/streamer/docker-entrypoint.sh`) is overridden by Ubuntu's `security.conf` (`ServerTokens OS`), which loads later. Found by the exposure checks; reported as `KNOWN` by `10-stack.sh`. | Low (cosmetic) | name our file so it sorts after `security.conf` (e.g. `zz-magichand.conf`) at the next image rebuild; not changed in Phase 0 to avoid rebuilding the images for a cosmetic header |
+| S13 | The `Server:` header showed `Apache/2.4.66 (Ubuntu)`: our `ServerTokens Prod` (`/etc/apache2/conf-enabled/magichand-mpm.conf`, written by `deployment/streamer/docker-entrypoint.sh`) was overridden by Ubuntu's `security.conf` (`ServerTokens OS`), which loads later. Found by the exposure checks. | Low (cosmetic) | **Closed 2026-12-15 (review fix A2).** `ServerTokens Prod` and `ServerSignature Off` now stand at the top level of the rendered virtual host file (`deployment/streamer/apache/vhost.conf.tmpl`, mounted from the repository; `sites-enabled/` is read after `conf-enabled/`), and the `/Encoder/` proxy does not forward the Encoder's own `Server` header. `10-stack.sh` fails when the header says more than `Apache`. Section 7.4. |
 
 ## 4. Rules for Phase 1 (security requirements)
 
@@ -75,7 +75,7 @@ deployment layer or in MagicBusiness. Evidence: `docs/phase-0/CODEBASE-RECONNAIS
 
 **Operations**
 11. Backups encrypted and off-host; restore drilled (`verify-backup.sh`) before every release.
-12. Production: real certificate, HSTS, firewall (80/443 only), fail2ban or equivalent for `/objects/login.json.php`, separate Encoder DB user, secrets via a secret manager, log shipping with redaction of query strings.
+12. Production: real certificate (HSTS is sent by our Apache since review fix A2, section 7.4, but only works over a trusted certificate), firewall (80/443 only), fail2ban or equivalent for `/objects/login.json.php`, separate Encoder DB user, secrets via a secret manager, log shipping with redaction of query strings.
 
 ## 5. What Phase 0 did **not** do (so nobody assumes it)
 
@@ -159,7 +159,8 @@ Reviewed against MASTER-PROMPT section 3 after the implementation, with evidence
 | S3 | **mitigated**: revocation enforced on the uncached file hook; the page/API verdict cache of core remains (portal `watch` purges it) |
 | S4 | not relevant any more: our hook answers a real 403 first |
 | S5, S12 | **closed**: own session-bound token with a derived key |
-| S6, S9, S11, S13 | unchanged (upstream or deployment items; see section 3) |
+| S6, S9, S11 | unchanged (upstream or deployment items; see section 3) |
+| S13 | **closed** 2026-12-15 (review fix A2, section 7.4) |
 | S7 | open: a separate Encoder database account is still to do |
 | S8 | the portals and the webhook never take credentials in URLs; Apache's request-line log is unchanged |
 | S10 | recommendations in `AVIDEO-INTEGRATION.md` 9.5 (nothing deactivated, owner decision 10) |
@@ -167,7 +168,12 @@ Reviewed against MASTER-PROMPT section 3 after the implementation, with evidence
 ### 7.3 Residual risks and limits (so nobody assumes more)
 
 * Payment providers: Stripe and PayPal are UNVERIFIED against the live services (no keys supplied, no account created); the simulator
-  exists only with `MH_DEV_PAYMENT_SIMULATOR=1`; a production deployment must leave it at 0 (checked by `PortalFlowTest::ThePaymentSimulatorDoesNotExistWhenItIsSwitchedOff`).
+  and the playback probe exist only with `MH_ENV=development` AND their own flag (`MH_DEV_PAYMENT_SIMULATOR=1`, `MH_DEV_PLAYBACK_PROBE=1`). `MH_ENV`
+  unset or any other value than the exact word `development` means production, where both refuse to start (one warning in the log, no secret in it),
+  whatever the flags say. `gen-secrets.sh` writes `MH_ENV=development` explicitly for a development `.env`; `gen-secrets.sh --production` writes
+  `MH_ENV=production` with both flags 0; `.env.example` and `docker-compose.yml` default to production. Checked by `DevFeatureGuardTest`,
+  `PluginContractTest::testProbeIsRefusedWithoutTheDevelopmentMarkerEvenWhenTheFlagIsSet`, `PaymentSettlementTest::testTheSimulatorIsRefusedWithoutTheDevelopmentMarkerEvenWithItsFlagAndAValidSignature`
+  and `PortalFlowTest::testThePaymentSimulatorDoesNotExistWhenItIsSwitchedOff`.
 * Refunds are full refunds only; a refund after a payout leaves the tutor with a negative available balance (debt) that blocks new payout requests.
 * Append-only triggers cannot stop `TRUNCATE` or DDL by a privileged account; they need the `TRIGGER` privilege. They run with the rights
   of their definer (the application account), so a restore into a server without that account fails closed: every write to the
@@ -179,3 +185,26 @@ Reviewed against MASTER-PROMPT section 3 after the implementation, with evidence
 * HTML form posts that fail lose the typed input (the JSON mode reports field errors); portal navigation links in AVideo's menus are not added.
 * Screen recording and DRM: unchanged from section 6; the tutor agreement must state the residual risk.
 * No penetration test and no dependency scan were run.
+
+### 7.4 Response headers and the Server header (review fix A2, 2026-12-15)
+
+Set by OUR Apache configuration (`deployment/streamer/apache/vhost.conf.tmpl` and `app-common.conf.tmpl`); no AVideo file is edited. AVideo itself
+sets none of these globally (a few single endpoints set one for themselves: the installer `install/index.php` sends `X-Frame-Options: DENY`, the
+`CustomizeAdvanced` endpoint `localEncoderLogin.json.php` sends `Referrer-Policy: no-referrer`; found by reading the source in `vendor-src/AVideo`). All are sent with `Header always`, so errors, redirects and
+the 403 answers of the media rules carry them too. `bash tests/acceptance/10-stack.sh` checks them on six paths and on the internal HTTP host.
+
+| Header | Value | Why / limit |
+|---|---|---|
+| `Server` | `Apache` | no version, no OS; error pages carry no signature. The Encoder's own Apache answers `Server: Apache/2.4.71 (Debian)` (measured 2026-12-15 from inside the shared network namespace); the proxy would pass that on, so the `/Encoder/` location removes it and the public header is `Apache` there too |
+| `Strict-Transport-Security` | `max-age=31536000` | HTTPS virtual host only. No `includeSubDomains`, no `preload`: those are decisions for the owner of the domain. **Browsers apply it only when they trust the certificate**: with the untrusted development CA it has no effect; with a trusted one it is remembered per host name, NOT per port, so on a development machine whose browser trusts the dev CA, `localhost` stays HTTPS-only for a year (other local HTTP servers on `localhost` would be redirected; clear it in the browser's HSTS settings). Browser behaviour: UNVERIFIED here, no browser was run |
+| `X-Content-Type-Options` | `nosniff` | a browser must not guess the type of a script or style sheet. `10-stack.sh` fetches every same-origin script and style sheet of `/`, `/user` and `/Encoder/` and checks the Content-Type, because a wrong type would now be refused |
+| `X-Frame-Options` | `SAMEORIGIN` | the site and the same-origin Encoder may frame themselves, other sites may not (clickjacking). Trade-off: AVideo's embed code (an iframe of `/videoEmbeded/...`) no longer works on OTHER sites; to allow it, remove the header for that location |
+| `Referrer-Policy` | `strict-origin-when-cross-origin` | other sites get the origin only. The one AVideo endpoint that sets `no-referrer` for itself ends up with both values (the browser uses the last it knows) |
+| `Content-Security-Policy-Report-Only` | `frame-ancestors 'self'; base-uri 'self'; object-src 'none'` | **report only: nothing is blocked**, violations show in the browser console. Chromium (Playwright 1.65.2 image, 2026-12-15) logs a `frame-ancestors` violation of the report-only policy and takes no action; the framing protection is `X-Frame-Options`, which that Chromium obeyed: a page of another origin got an error page instead of the site in its iframe, a same-origin frame worked. Other browsers: UNVERIFIED |
+
+Making the policy enforcing (rename the header to `Content-Security-Policy`) is a step for the owner, after browsing the site, the three portals, the
+upload page and the Encoder with the browser console open and seeing no violation (`base-uri` can break when the site is opened under another host name than
+`PUBLIC_HOST`). A script policy (`script-src`) is not attempted: AVideo relies on inline scripts, so it would need nonces in core files.
+Browser check (Chromium of the Playwright 1.65.2 image, 2026-12-15, public pages only, no account): `/`, `/user`, `/Encoder/` and the member portal URL answered 200 and logged no console message about MIME type, framing, CSP or HSTS; the site could frame itself, another origin could not. Not exercised in a browser: signed-in pages and video playback (curl checked the headers and the sub-resource types there).
+
+After changing the templates run `docker compose up -d` (the virtual host file is rendered when the Streamer starts) and `docker compose restart encoder` if the Encoder answers 503.

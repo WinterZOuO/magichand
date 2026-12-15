@@ -8,10 +8,20 @@
 #     (isSSRFSafeURL() in objects/functions.php) only accepts Encoder download
 #     URLs that are same-origin with webSiteRootURL or resolve to a public IP.
 #   * "Options -Indexes" (the official file enables directory listings).
+#   * Server header and HSTS (review fix A2, below); the other security response headers are in app-common.conf.tmpl.
 
 ServerName __PUBLIC_HOST__
 ErrorLog /dev/stderr
 CustomLog /dev/stdout combined
+
+# Server header (review fix A2). Only "Server: Apache" may be sent: no version, no operating system, no version on error pages.
+# ServerTokens is valid at server level only (not inside a VirtualHost). It must stand in THIS file: the generic
+# conf-enabled/magichand-mpm.conf that the entrypoint writes also says "ServerTokens Prod", but Ubuntu's own
+# conf-enabled/security.conf ("ServerTokens OS") is read after it (alphabetical order) and wins, which produced
+# "Server: Apache/2.4.x (Ubuntu)". sites-enabled/ (this file, rendered to 000-default.conf) is read after conf-enabled/,
+# so the last word is ours.
+ServerTokens Prod
+ServerSignature Off
 
 # Plain HTTP on 80 is NOT published. It is used inside the container only:
 # AVideo in "docker mode" rewrites same-origin self requests to http://localhost/
@@ -33,6 +43,13 @@ CustomLog /dev/stdout combined
     SSLProtocol -all +TLSv1.2 +TLSv1.3
     SSLCertificateFile /certs/server.crt
     SSLCertificateKeyFile /certs/server.key
+    # HSTS (review fix A2): the browser uses HTTPS for this host name for one year. Only here, never in the plain-HTTP host above (browsers ignore it
+    # on HTTP, and that host is internal). No "includeSubDomains" and no "preload" on purpose: whether subdomains and the browser preload list
+    # are safe is a decision for the owner of the domain, not for a default. Browsers apply HSTS only when they trust the certificate; with the
+    # untrusted development CA (certificate warning) it has no effect. HSTS is remembered per HOST NAME, not per port (see docs/phase-0/DEPLOYMENT.md).
+    <IfModule mod_headers.c>
+        Header always set Strict-Transport-Security "max-age=31536000"
+    </IfModule>
     Include /etc/magichand/apache/app-common.conf
 </VirtualHost>
 

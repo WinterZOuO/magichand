@@ -1,0 +1,45 @@
+# Dependabot version updates. Each update arrives as a pull request that the CI workflow tests; nothing is merged automatically.
+#
+# Covered
+#   github-actions  every action in .github/workflows is pinned to a commit SHA with the release in a comment; Dependabot moves both.
+#   composer        deployment/tests/composer.lock is the only third-party PHP code the project installs itself: PHPUnit for the tests image
+#                   and for CI (AVideo's own bundled dependencies belong to AVideo and are not touched).
+#
+# Deliberately NOT covered (evaluated, not useful)
+#   docker          The Dockerfiles in deployment/ (and tests/visual) build FROM images that exist only locally (magichand/avideo-*-base,
+#                   built by deployment/scripts/build-images.sh from the pinned AVideo sources), so there is no registry tag to update.
+#                   The one registry image there, the Playwright image in tests/visual/Dockerfile, must change together with the npm
+#                   package of the same version in the same file; a tag-only pull request would break it.
+#                   mariadb:11.4 and memcached:1.6-alpine are pinned in deployment/versions.env and docker-compose.yml, and are
+#                   upgraded by hand after a backup drill (a MariaDB major version is a data migration, not a routine bump).
+#   AVideo / Encoder pins (deployment/versions.env): updated by hand after reading the release notes; Dependabot cannot read that file.
+#
+# Dependabot SECURITY updates (pull requests for known vulnerabilities) are a repository setting, not a file: Settings > Advanced Security.
+
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+      day: monday
+    open-pull-requests-limit: 5
+    groups:
+      # minor and patch releases of all actions in one pull request; a major release stays separate for a closer look
+      actions-minor-and-patch:
+        patterns:
+          - "*"
+        update-types:
+          - minor
+          - patch
+    commit-message:
+      prefix: ci
+
+  - package-ecosystem: composer
+    directory: /deployment/tests
+    schedule:
+      interval: weekly
+      day: monday
+    open-pull-requests-limit: 3
+    commit-message:
+      prefix: tests

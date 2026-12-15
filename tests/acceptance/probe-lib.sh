@@ -6,6 +6,8 @@ source "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
 
 ADMIN="$JARS/x_admin.jar"; MEMBER="$JARS/x_member.jar"; TUTOR="$JARS/x_tutor.jar"
 
+# MP4_URL, HLS_BASE, KEYFILE and MP4_SLUG are read by the scripts that source this file (50, 51).
+# shellcheck disable=SC2034
 load_fixtures() {
   MP4_ID="$(db "SELECT id FROM videos WHERE title LIKE 'MH Acceptance MP4%' AND status='a' ORDER BY id DESC LIMIT 1")"
   HLS_ID="$(db "SELECT id FROM videos WHERE title LIKE 'MH Acceptance HLS%' AND status='a' ORDER BY id DESC LIMIT 1")"

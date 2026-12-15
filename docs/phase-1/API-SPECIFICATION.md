@@ -36,7 +36,7 @@ statement below is `tests/acceptance/80-phase1-workflow.sh` (live stack) and the
 ### POST `Controllers/webhook.json.php?provider=simulator|stripe`
 No session, no CSRF. Authenticated by the signature over the RAW body.
 - Simulator header `x-mh-signature: t=<unix>,v1=<hex HMAC-SHA256(secret, "<t>.<body>")>`, secret `MH_PAYSIM_SECRET`; the provider
-  does not exist (404) unless `MH_DEV_PAYMENT_SIMULATOR=1`. Timestamp tolerance 300 s.
+  does not exist (404) unless `MH_ENV=development` and `MH_DEV_PAYMENT_SIMULATOR=1` (a production host never serves it). Timestamp tolerance 300 s.
 - Stripe header `Stripe-Signature` (same scheme, `v1` may repeat), secrets from `MH_STRIPE_WEBHOOK_SECRET` (comma separated).
   UNVERIFIED against the real Stripe service; fixtures are signed with a self-generated secret.
 - PayPal: documented stub, cannot accept webhooks (404). UNVERIFIED.

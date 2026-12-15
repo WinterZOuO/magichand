@@ -52,7 +52,10 @@ abstract class Phase1TestCase extends DbTestCase
             return $this->hasMp4;
         });
         // Secrets of the test run are generated here (never real keys, never written anywhere).
+        // MH_ENV=development: the simulator runs only with this marker AND its flag (Services/Environment.php); the tests
+        // that prove the refusal in production build their own environment without it.
         $this->env = [
+            'MH_ENV' => 'development',
             'MH_DEV_PAYMENT_SIMULATOR' => '1',
             'MH_PAYSIM_SECRET' => bin2hex(random_bytes(24)),
             'MH_STRIPE_SECRET_KEY' => 'sk_test_' . bin2hex(random_bytes(12)),

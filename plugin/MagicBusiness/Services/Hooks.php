@@ -79,10 +79,20 @@ final class Hooks
         }
     }
 
-    /** Dev probe settings from the plugin configuration, only when the environment flag allows the probe. */
-    public static function probeSettings(array $config, ?string $envFlag): array
+    /**
+     * Dev probe settings from the plugin configuration. Empty (= the probe does not exist) unless ALL of these hold: the
+     * flag MH_DEV_PLAYBACK_PROBE is exactly "1", MH_ENV is exactly "development" (Services/Environment.php: a production
+     * host, or one that does not say, never runs the probe), and the configured mode is not "off".
+     *
+     * @param string|null $envFlag     raw MH_DEV_PLAYBACK_PROBE (null = not set)
+     * @param string|null $environment raw MH_ENV (null = not set = production)
+     */
+    public static function probeSettings(array $config, ?string $envFlag, ?string $environment = null): array
     {
-        if ($envFlag !== '1' || ($config['mode'] ?? PlaybackProbe::MODE_OFF) === PlaybackProbe::MODE_OFF) {
+        if (!Environment::allowsDevFeature('playback probe', $envFlag === '1', $environment)) {
+            return [];
+        }
+        if (($config['mode'] ?? PlaybackProbe::MODE_OFF) === PlaybackProbe::MODE_OFF) {
             return [];
         }
         return $config;

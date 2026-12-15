@@ -11,7 +11,7 @@
 set -u
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 ROOT="$(cd "$HERE/../.." && pwd)"
-cd "$ROOT"
+cd "$ROOT" || exit 1
 mkdir -p tests/.results
 export ACCEPT_LOG="${ACCEPT_LOG:-$ROOT/tests/.results/acceptance-$(date -u +%Y%m%dT%H%M%SZ).log}"
 : > "$ACCEPT_LOG"

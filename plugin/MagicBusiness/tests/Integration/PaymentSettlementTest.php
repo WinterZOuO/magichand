@@ -250,6 +250,35 @@ final class PaymentSettlementTest extends CommerceTestCase
         $this->assertSame(['stripe'], $names($off));
     }
 
+    /** Review fix A1: the flag alone never enables the simulator; a production host (marker unset, "production" or a typo) refuses it. */
+    public function testTheSimulatorIsRefusedWithoutTheDevelopmentMarkerEvenWithItsFlagAndAValidSignature(): void
+    {
+        $order = $this->startedOrder($this->buyer);
+        $d = $this->simulator()->signedDelivery('payment.succeeded', $order['order_no'], 10000, 'HKD', 'sim_txn_prod', 'evt_prod', $this->clock->now()->getTimestamp());
+        $unset = $this->env;
+        unset($unset['MH_ENV']);
+        $environments = [
+            'unset' => $unset,
+            'production' => array_merge($this->env, ['MH_ENV' => 'production']),
+            'misspelt' => array_merge($this->env, ['MH_ENV' => 'Development']),
+        ];
+        foreach ($environments as $label => $env) {
+            $this->assertSame('1', $env['MH_DEV_PAYMENT_SIMULATOR'], 'the flag is on in every case: only the marker differs');
+            $prod = new Container($this->wrapped, $this->clock, $this->c->gateway(), $env);
+            $this->assertServiceCode('not_found', function () use ($prod, $d) {
+                $prod->payments()->handleWebhook('simulator', $d['body'], $d['headers']);
+            }, 'webhook endpoint, MH_ENV ' . $label);
+            $this->assertServiceCode('provider', function () use ($prod, $order) {
+                $prod->payments()->startCheckout($this->member($this->buyer), $order['order_no'], 'simulator', ['return' => 'x', 'cancel' => 'x', 'simulator' => 'x']);
+            }, 'checkout, MH_ENV ' . $label);
+            $offered = array_map(static function ($p) {
+                return $p->name();
+            }, $prod->providers()->checkoutProviders());
+            $this->assertSame(['stripe'], $offered, 'MH_ENV ' . $label);
+        }
+        $this->assertSame([0, 0, 0], [$this->rows('mh_entitlements'), $this->rows('mh_payment_events'), $this->rows('mh_ledger_txns')], 'nothing was settled');
+    }
+
     // ------------------------------------------------------------------------------ refunds ----
 
     public function testAdminRefundReversesEverything(): void

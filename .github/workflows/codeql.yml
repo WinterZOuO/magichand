@@ -1,0 +1,53 @@
+# CodeQL code scanning, limited to what CodeQL can analyse in this repository.
+#
+# CodeQL has NO PHP support (and none for shell scripts). MagicHand's own code is PHP (plugin/MagicBusiness) and shell, so CodeQL cannot scan
+# it; the PHP code is covered by the unit and integration suites, the acceptance suite and the reviews under docs/, not by this workflow.
+# What CodeQL can analyse here is the GitHub Actions workflows themselves (language "actions": script injection, untrusted checkouts,
+# excessive permissions). The only JavaScript in the repository is two screenshot helper scripts (tests/visual/*.mjs), test tooling that
+# is not worth a separate scan, so "javascript-typescript" is deliberately not enabled.
+#
+# This is an "advanced" setup. It cannot run next to CodeQL's "default setup": if the owner ever switches the default setup on under
+# Settings > Advanced Security, disable this workflow (as of 2026-12-15 the default setup is "not-configured").
+# Alerts appear under Security > Code scanning. Turning that feature on, secret scanning, push protection and private vulnerability
+# reporting are repository settings, not files (see docs/review-fixes/A-B-REPORT.md).
+
+name: CodeQL
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  schedule:
+    # weekly, so a new query pack is applied even when nobody pushes
+    - cron: '23 5 * * 3'
+
+permissions:
+  contents: read
+
+jobs:
+  analyze-actions:
+    name: Analyze GitHub Actions workflows
+    # a pull request from a fork gets a read-only token and cannot upload results
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      security-events: write
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Initialize CodeQL
+        uses: github/codeql-action/init@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
+        with:
+          languages: actions
+          build-mode: none
+
+      - name: Analyze
+        uses: github/codeql-action/analyze@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
+        with:
+          category: /language:actions

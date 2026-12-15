@@ -9,7 +9,7 @@
 #   Q3  What the web-server rules (deployment/streamer/apache/app-common.conf.tmpl, K4) add: HLS segments and audio
 #       playlists are static files that no hook sees; they are refused at the web server (HLS is not delivered in Phase 1).
 #
-# The dev "playback probe" (Services/PlaybackProbe.php; effective only with MH_DEV_PLAYBACK_PROBE=1 and a mode other than
+# The dev "playback probe" (Services/PlaybackProbe.php; effective only with MH_ENV=development, MH_DEV_PLAYBACK_PROBE=1 and a mode other than
 # off) overrides the decision for the videos it lists, which is what makes the hook wiring observable here.
 # The full business flow (purchase -> access -> refund -> no access) is tests/acceptance/80-phase1-workflow.sh.
 #

@@ -84,8 +84,11 @@ services:
       CONTACT_EMAIL: ${CONTACT_EMAIL:-admin@magichand.test}
       MAIN_LANGUAGE: ${MAIN_LANGUAGE:-en_US}
       # MagicBusiness (Phase 1). Read with getenv() by the plugin; never stored in the database or in
-      # the plugin configuration. Both DEV flags default to OFF: the payment simulator and the playback
-      # probe refuse to run unless the flag is "1". Provider secrets stay empty until the owner supplies TEST keys.
+      # the plugin configuration. MH_ENV is the environment marker: development | production, UNSET = PRODUCTION.
+      # The payment simulator and the playback probe are development-only: each refuses to run unless MH_ENV is
+      # exactly "development" AND its own flag is "1" (both flags default to OFF). So a production host cannot run them,
+      # whatever its flags say. Provider secrets stay empty until the owner supplies TEST keys.
+      MH_ENV: ${MH_ENV:-production}
       MH_DEV_PAYMENT_SIMULATOR: ${MH_DEV_PAYMENT_SIMULATOR:-0}
       MH_PAYSIM_SECRET: ${MH_PAYSIM_SECRET:-}
       MH_DEV_PLAYBACK_PROBE: ${MH_DEV_PLAYBACK_PROBE:-0}
@@ -106,6 +109,8 @@ services:
       # Web-server rules that close the playback gaps K3-K6 (Phase 1). Mounted OUTSIDE the AVideo tree so a rule
       # change needs a container restart, not an image rebuild; a rebuilt image carries the same file (Dockerfile COPY).
       - ./deployment/streamer/apache/app-common.conf.tmpl:/etc/magichand/apache/app-common.conf.tmpl:ro
+      # Same for the virtual host file (Server header, HSTS): rendered at start, so a change needs `docker compose up -d`/restart only.
+      - ./deployment/streamer/apache/vhost.conf.tmpl:/etc/magichand/apache/vhost.conf.tmpl:ro
     healthcheck:
       test: ["CMD-SHELL", "curl -fsS -k -o /dev/null https://localhost:${PUBLIC_HTTPS_PORT:-8443}/robots.txt"]
       interval: 30s

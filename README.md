@@ -43,16 +43,20 @@ bash deployment/scripts/apply-branding.sh     # MagicHand look in AVideo's own s
 * Portals (sign in at `/user` first): `/plugin/MagicBusiness/view/member/index.php`, `.../view/tutor/index.php`,
   `.../view/admin/index.php` (page selector `?section=<page>`, `&format=json` for JSON). Pages and actions:
   `docs/phase-1/API-SPECIFICATION.md`. Signed-in users also find the links to their portals in AVideo's sidebar.
-* Payment simulator (development only): set `MH_DEV_PAYMENT_SIMULATOR=1` and a long random `MH_PAYSIM_SECRET` in `.env`
-  (`.env.example` keeps both off), restart the Streamer; a member's checkout then opens the page `section=simulator`.
-  Never enable it in production.
+* Payment simulator and playback probe (development only): `bash deployment/scripts/gen-secrets.sh` writes a development `.env` with
+  `MH_ENV=development`, `MH_DEV_PAYMENT_SIMULATOR=1`, `MH_DEV_PLAYBACK_PROBE=1` and a random `MH_PAYSIM_SECRET` (`.env.example` itself keeps
+  `MH_ENV=production` and both flags 0); a member's checkout then opens the page `section=simulator`. Both features run only when
+  `MH_ENV=development` AND their own flag is `1`: with `MH_ENV` unset, `production` or anything else the plugin refuses them (one warning
+  in the log), so a production host cannot run them even with a copied development `.env`. A production `.env` is
+  `bash deployment/scripts/gen-secrets.sh --production`. After changing `MH_ENV` or a flag run `docker compose up -d` (a plain `restart`
+  keeps the old environment of the container).
 * After `docker compose restart streamer` also run `docker compose restart encoder` (they share a network namespace).
 * Stop: `docker compose stop` (keeps data) / `docker compose down` (removes containers, keeps the named volumes) / `docker compose down -v` (**destroys** data).
 
 ## Tests
 
 ```bash
-bash deployment/scripts/run-tests.sh          # THE plugin test command (PHPUnit): OK (353 tests, 5063 assertions)
+bash deployment/scripts/run-tests.sh          # THE plugin test command (PHPUnit); expected counts: newest row of the table in tests/README.md
 bash tests/acceptance/run-all.sh              # black-box acceptance against the live stack, about 20 minutes (FULL=1 adds the heavy scripts)
 bash tests/acceptance/80-phase1-workflow.sh   # only the Phase 1 workflow (13 steps + refund, hardening, referrals, membership), about 10 minutes
 ```
@@ -70,6 +74,7 @@ plugin/MagicBusiness/                 the independent AVideo plugin (bind-mounte
   install/migrations/                  numbered SQL migrations with rollback files (0001-0006)
   install/branding.php, Services/Theme.php, Services/Branding.php, assets/{css,brand}/   the MagicHand look (docs/frontend/THEME.md)
 tests/                                phpunit.xml.dist + tests/acceptance/ (black-box scripts) + tests/visual/ (screenshots with the official Playwright image); plugin tests live in plugin/MagicBusiness/tests/
+.github/                              CI (workflows/ci.yml: PHP 8.5 syntax + unit + database tests, shell checks, configuration checks; see tests/README.md), CodeQL for the workflows, Dependabot
 docs/                                 see below
 vendor-src/                           pinned clones of the official repos (gitignored, never edited)
 ```
@@ -92,7 +97,8 @@ vendor-src/                           pinned clones of the official repos (gitig
 | `docs/frontend/PROGRESS.md`, `docs/frontend/screenshots/` | branding progress log; before/after screenshots at 1440 and 390 px |
 | `docs/phase-0/CODEBASE-RECONNAISSANCE.md` | verified facts about AVideo/Encoder with file/class/method references; UNVERIFIED register |
 | `docs/phase-0/ACCEPTANCE-REPORT.md` | Phase 0 acceptance checklist with evidence |
-| `docs/PHASE-0-*.md` | short pointers to the Phase 0 documents |
+| `SECURITY.md` | how to report a vulnerability privately, supported version, scope |
+| `docs/review-fixes/` | the review-fix log (`PROGRESS.md`) and the report that maps each fix to the review issues (`A-B-REPORT.md`) |
 
 ## Ground rules
 
